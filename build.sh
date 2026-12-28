@@ -20,3 +20,8 @@ swiftc -swift-version 5 -O Sources/*.swift -o "$app/Contents/MacOS/Claude2Codex"
 cp Info.plist "$app/Contents/"
 codesign -fs - "$app"
 codesign --verify --strict "$app"
+# Incremental builds replace files inside the bundle without changing the directory date.
+# Give Launch Services and the Dock a fresh modification time on each successful build.
+test -s "$resources/AppIcon.icns"
+test -s "$resources/Assets.car"
+touch "$app"
