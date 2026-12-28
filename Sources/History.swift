@@ -1,0 +1,109 @@
+import SwiftUI
+
+struct HistoryEntry: Identifiable {
+  let id: URL
+  let date: Date
+  let summary: Summary?
+  let canArchive: Bool
+  init(_ folder: URL) {
+    id = folder
+    date = Date(
+      timeIntervalSince1970: Double(folder.lastPathComponent.prefix(while: { $0.isNumber })) ?? 0)
+    let records = try? Batch(folder: folder).records
+    summary = records.map { Summary($0) }
+    canArchive = records?.contains { $0.thread != nil && $0.status != "archived" } == true
+  }
+}
+
+struct HistorySheet: View {
+  let home: URL
+  let text: L10n
+  @Environment(\.dismiss) private var dismiss
+  @State private var items = [HistoryEntry]()
+  @State private var chosen: HistoryEntry?
+  @State private var busy = true
+  @State private var error: String?
+  @State private var confirm = false
+
+  private func load() async {
+    busy = true
+    let root = Batch.base(home)
+    do {
+      items = try await Task.detached(priority: .userInitiated) {
+        if !FileManager.default.fileExists(atPath: root.path) { return [HistoryEntry]() }
+        return try FileManager.default.contentsOfDirectory(
+          at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles
+        )
+        .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        .map(HistoryEntry.init).sorted { $0.date > $1.date }
+      }.value
+    } catch { self.error = text.error(error) }
+    busy = false
+  }
+  private func archive(_ item: HistoryEntry) {
+    busy = true
+    error = nil
+    let root = home
+    Task {
+      do {
+        try await Task.detached(priority: .userInitiated) {
+          var batch = try Batch(folder: item.id)
+          try batch.archive(Bridge(home: root))
+        }.value
+      } catch { self.error = text.error(error) }
+      await load()
+    }
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Label(text("history"), systemImage: "clock.arrow.circlepath").font(.title2.bold())
+      Text(text("history.note")).foregroundStyle(.secondary).fixedSize(
+        horizontal: false, vertical: true)
+      List(items) { item in
+        HStack(spacing: 10) {
+          VStack(alignment: .leading, spacing: 5) {
+            Text(text.date(item.date)).fontWeight(.medium)
+            if let result = item.summary {
+              Text(
+                text(
+                  "history.counts", text.number(result.verified), text.number(result.skipped),
+                  text.number(result.uncertain), text.number(result.archived))
+              )
+              .font(.caption).foregroundStyle(.secondary)
+            } else {
+              Text(text("missing.report")).foregroundStyle(.orange).font(.callout)
+            }
+          }
+          Spacer()
+          Button(text("backup")) {
+            if !NSWorkspace.shared.open(item.id) { error = text("open.error") }
+          }
+          Button(text("archive")) {
+            chosen = item
+            confirm = true
+          }.disabled(!item.canArchive)
+        }.padding(.vertical, 7)
+      }.listStyle(.inset).clipShape(.rect(cornerRadius: 12)).disabled(busy)
+        .overlay {
+          if busy {
+            ProgressView()
+          } else if items.isEmpty {
+            ContentUnavailableView(text("history.empty"), systemImage: "clock.arrow.circlepath")
+          }
+        }
+      HStack {
+        if let error { Text(error).foregroundStyle(.secondary).textSelection(.enabled) }
+        Spacer()
+        Button(text("done")) { dismiss() }.keyboardShortcut(.defaultAction).disabled(busy)
+      }
+    }.frame(width: 590, height: 380).padding(24)
+      .interactiveDismissDisabled(busy)
+      .task { await load() }
+      .alert(text("archive.title"), isPresented: $confirm, presenting: chosen) { item in
+        Button(text("cancel"), role: .cancel) {}
+        Button(text("archive")) { archive(item) }
+      } message: { _ in
+        Text(text("archive.note"))
+      }
+  }
+}

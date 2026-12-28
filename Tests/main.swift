@@ -31,7 +31,7 @@ for n in 0..<12 {
   try (lines.joined(separator: "\n") + "\n").write(
     to: project.appendingPathComponent(id + ".jsonl"), atomically: true, encoding: .utf8)
 }
-let api = try Bridge(testHome: home)
+let api = try Bridge(home: home)
 let chats = try Catalog(home: home).scan().0
 print("Detected", chats.count)
 precondition(chats.count == 12)
@@ -133,7 +133,88 @@ let plain = try preview([original, skipped, next])
 precondition(
   plain?.cwd == "/first" && plain?.label == "问题" && plain?.title == String(reminder.prefix(160)))
 let fallback = try preview([original])
-precondition(fallback?.label == "系统提醒")
+precondition(fallback?.category == .reminder)
 print("PASS: skip wrappers across blocks and messages, keep source cwd and fallback")
 precondition(Chat.displayText("<pasted_content type=\"text\">原文</pasted_content>") == "原文")
 precondition(Chat.displayText("<pasted_content_example>原文") == "<pasted_content_example>原文")
+
+let library = Library()
+library.load((samples, 0))
+precondition(library.scheduled == 2 && library.rows.count == 2)
+library.scope = .tasks
+precondition(library.visible.count == 2 && library.rows.count == 2)
+library.toggle(library.visible)
+library.scope = .conversations
+precondition(library.visible.count == 4 && library.chosen.count == 2)
+library.query = "HELLO"
+precondition(library.visible.count == 3)
+library.toggle(library.visible)
+let review = Review(chats: library.chosen, visible: library.visible, free: nil)
+precondition(review.hidden == 2 && review.chats.count == 5 && review.chats.tasks == 2)
+library.scope = .selected
+library.query = ""
+library.latest(groups[2])
+precondition(library.selected == ["0", "1", "3", "5"] && library.visible.count == 4)
+library.load(([samples[0]], 0))
+precondition(library.selected == ["0"] && library.visible.count == 1)
+library.update([])
+precondition(library.rows.isEmpty)
+let capacity = Review(chats: chats, visible: chats, free: 0)
+precondition(capacity.insufficient && capacity.bytes > 0 && capacity.hidden == 0)
+let small = Chat(id: "small", cwd: "/project", title: "1", modified: .distantFuture, bytes: 10)
+let large = Chat(id: "large", cwd: "/project", title: "2", modified: .distantPast, bytes: 90)
+library.scope = .project(.folder("/project"))
+library.load(([small, large], 0))
+library.scope = .project(.folder("/project"))
+library.setSort(.size)
+precondition(
+  library.rows.map(\.id) == [.project(.folder("/project")), .chat("large"), .chat("small")])
+library.setSort(.size)
+precondition(
+  library.rows.map(\.id) == [.project(.folder("/project")), .chat("small"), .chat("large")])
+let records = ["verified", "skipped", "failed", "unverified", "archived", "pending"].map {
+  Record(path: "", cwd: "", status: $0)
+}
+let summary = Summary(records, requested: 9)
+precondition(
+  summary.verified == 1 && summary.skipped == 1 && summary.uncertain == 3 && summary.archived == 1
+    && summary.remaining == 3 && summary.total == 9)
+print("PASS: filters, hidden selections, sorting, storage check and partial reports")
+
+let resources = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("Resources")
+func translations(_ language: Language) throws -> [String: String] {
+  let path = resources.appendingPathComponent(language.rawValue + ".lproj/Localizable.strings")
+  return try PropertyListSerialization.propertyList(from: Data(contentsOf: path), format: nil)
+    as! [String: String]
+}
+let english = try translations(.english)
+let expectedTitles: [Language: String] = [
+  .english: "All Conversations", .simplified: "全部对话", .traditional: "所有對話", .japanese: "すべての会話",
+]
+for language in Language.allCases where language != .system {
+  let t = L10n(language, resources: resources)
+  let values = try translations(language)
+  precondition(Set(english.keys) == Set(values.keys))
+  precondition(t("all") == expectedTitles[language])
+  for (key, base) in english {
+    let value = values[key]!
+    precondition(
+      !value.isEmpty
+        && value.components(separatedBy: "%@").count == base.components(separatedBy: "%@").count)
+    precondition(t(key) == value)
+  }
+  precondition(!t.count(42).contains("%@") && t.count(42).contains("42"))
+  precondition(t.label(samples[0]) == samples[0].label)
+  precondition(t.label(samples[4]) == values["reminder"])
+  precondition(t.error(Problem("error.exit")) == values["error.exit"])
+}
+print(
+  "PASS: four language bundles, \(english.count) keys per language, format markers and fallback labels"
+)
+
+var partial = try Batch(home: home)
+var processed = 0
+try partial.run(chats, api, shouldStop: { processed >= 10 }) { processed = $0 }
+precondition(processed == 10 && partial.records.count == 10)
+precondition(Summary(partial.records, requested: chats.count).remaining == 2)
+print("PASS: stop at the next batch boundary")

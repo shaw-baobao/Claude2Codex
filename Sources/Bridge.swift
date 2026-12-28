@@ -11,9 +11,7 @@ final class Bridge {
   var buffer = Data()
   var sequence = 0
   let home: URL
-  init(testHome: URL? = nil) throws {
-    let env = ProcessInfo.processInfo.environment
-    home = testHome ?? FileManager.default.homeDirectoryForCurrentUser
+  static var desktopService: URL? {
     let candidates = ["ChatGPT", "Codex"].flatMap { name in
       let base = "/Applications/\(name).app/Contents/Resources/"
       return [
@@ -21,9 +19,18 @@ final class Bridge {
         base + "codex-cli/bin/codex",
       ]
     }
-    guard let path = candidates.first(where: FileManager.default.isExecutableFile) else {
-      throw Problem("未找到桌面版 Codex，请安装到「应用程序」。")
+    return candidates.first(where: FileManager.default.isExecutableFile).map {
+      URL(fileURLWithPath: $0)
     }
+  }
+  static var desktopURL: URL? {
+    guard let path = desktopService?.path, let end = path.range(of: ".app/") else { return nil }
+    return URL(fileURLWithPath: String(path[..<end.lowerBound]) + ".app")
+  }
+  init(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+    let env = ProcessInfo.processInfo.environment
+    self.home = home
+    guard let path = Self.desktopService?.path else { throw Problem("error.install") }
     var e = env
     e["HOME"] = home.path
     e["CLAUDE_CONFIG_DIR"] = home.appendingPathComponent(".claude").path
@@ -41,13 +48,13 @@ final class Bridge {
       let hello = try call(
         "initialize",
         [
-          "clientInfo": ["name": "Claude2Codex", "version": "0.3.0"],
+          "clientInfo": ["name": "Claude2Codex", "version": "0.4.0"],
           "capabilities": ["experimentalApi": true],
         ])
       guard let actual = hello["codexHome"] as? String,
         URL(fileURLWithPath: actual).resolvingSymlinksInPath().path
           == target.resolvingSymlinksInPath().path
-      else { throw Problem("Codex 数据目录不匹配，已停止。") }
+      else { throw Problem("error.home") }
       try send(["method": "initialized"])
     } catch {
       process.terminate()
@@ -70,16 +77,16 @@ final class Bridge {
         let line = buffer[..<end]
         buffer.removeSubrange(...end)
         guard let obj = try JSONSerialization.jsonObject(with: line) as? Object else {
-          throw Problem("无法解析桌面服务回复。")
+          throw Problem("error.response")
         }
         return obj
       }
       let length = buffer.count
       var descriptor = pollfd(
         fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
-      guard poll(&descriptor, 1, 120000) > 0 else { throw Problem("桌面服务响应超时，请先核对导入历史。") }
+      guard poll(&descriptor, 1, 120000) > 0 else { throw Problem("error.timeout") }
       let chunk = output.fileHandleForReading.availableData
-      guard !chunk.isEmpty else { throw Problem("桌面服务已退出，请检查版本后重试。") }
+      guard !chunk.isEmpty else { throw Problem("error.exit") }
       buffer.append(chunk)
       offset = buffer.startIndex + length
     }
@@ -92,10 +99,10 @@ final class Bridge {
       let obj = try next()
       if obj["id"] as? Int == sequence {
         guard let result = obj["result"] as? Object else {
-          throw Problem("桌面服务拒绝了 \(method)，请检查版本或查看导入历史。")
+          throw Problem("error.refused")
         }
         if method != "externalAgentConfig/import" { return result }
-        guard let id = result["importId"] as? String else { throw Problem("未收到导入编号。") }
+        guard let id = result["importId"] as? String else { throw Problem("error.id") }
         job = id
       } else if let job, obj["method"] as? String == "externalAgentConfig/import/completed",
         let data = obj["params"] as? Object, data["importId"] as? String == job
@@ -113,7 +120,7 @@ final class Bridge {
     guard let rows = result["itemTypeResults"] as? [Object],
       let sessions = rows.first(where: { $0["itemType"] as? String == "SESSIONS" }),
       let ok = sessions["successes"] as? [Object], let failures = sessions["failures"] as? [Object]
-    else { throw Problem("未收到完整的导入结果。") }
+    else { throw Problem("error.result") }
     return ok + failures.map { ["source": $0["source"] as? String ?? "", "failed": true] }
   }
 }
@@ -145,11 +152,14 @@ struct Batch {
   mutating func save() throws {
     try JSONEncoder().encode(records).write(to: manifest, options: .atomic)
   }
-  mutating func run(_ chats: [Chat], _ api: Bridge, progress: (Int) -> Void) throws {
+  mutating func run(
+    _ chats: [Chat], _ api: Bridge, shouldStop: () -> Bool = { false }, progress: (Int) -> Void
+  ) throws {
     for start in stride(from: 0, to: chats.count, by: 10) {
+      if shouldStop() { return }
       let group = Array(chats[start..<min(start + 10, chats.count)])
       for chat in group {
-        guard Catalog(home: api.home).valid(chat.id) else { throw Problem("来源文件已变化，请重新扫描。") }
+        guard Catalog(home: api.home).valid(chat.id) else { throw Problem("error.source") }
         try FileManager.default.copyItem(
           at: URL(fileURLWithPath: chat.id),
           to: folder.appendingPathComponent("\(records.count).jsonl"))
@@ -211,14 +221,15 @@ struct Catalog {
       free(line)
       fclose(stream)
     }
-    let modified =
-      (try? url.resourceValues(forKeys: [.contentModificationDateKey])
-        .contentModificationDate) ?? .distantPast
+    let info = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+    let modified = info?.contentModificationDate ?? .distantPast
+    let bytes = Int64(info?.fileSize ?? 0)
     var source: (cwd: String, title: String)?
     func chat(_ preview: String?) -> Chat? {
       guard let source else { return nil }
       return Chat(
-        id: url.path, cwd: source.cwd, title: source.title, modified: modified, preview: preview)
+        id: url.path, cwd: source.cwd, title: source.title, modified: modified, bytes: bytes,
+        preview: preview)
     }
     while true {
       let size = getline(&line, &capacity, stream)

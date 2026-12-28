@@ -1,0 +1,15 @@
+{
+  "fill": {"solid": "srgb:0.96500,0.96900,0.98300,1.00000"},
+  "groups": [{
+      "layers": [{
+        "image-name": "Transfer.png",
+        "name": "Transfer",
+        "glass": false,
+        "position": { "scale": 0.94, "translation-in-points": [0,0] }
+      }],
+      "name":"Transfer",
+      "specular": false,
+      "translucency":{"enabled":false,"value":0.5}
+  }],
+  "supported-platforms": {"squares":["macOS"]}
+}

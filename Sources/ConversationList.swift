@@ -17,27 +17,17 @@ enum Project: Hashable {
     }
   }
 
-  var name: String {
-    switch self {
-    case .temporary: return "Claude 临时对话"
-    case .folder(let path): return (path as NSString).lastPathComponent
-    }
-  }
-
-  var detail: String {
-    switch self {
-    case .temporary: return "来自 Claude 自动创建的临时工作区"
-    case .folder(let path): return (path as NSString).abbreviatingWithTildeInPath
-    }
-  }
 }
+
+enum ChatKind: Hashable { case task, reminder, command, conversation }
 
 struct Chat: Identifiable, Hashable {
   let id: String
   let cwd: String
   let title: String
   let modified: Date
-  let category: String
+  let bytes: Int64
+  let category: ChatKind
   let label: String
   let project: Project
 
@@ -46,29 +36,32 @@ struct Chat: Identifiable, Hashable {
     return false
   }
 
-  init(id: String, cwd: String, title: String, modified: Date, preview: String? = nil) {
+  init(
+    id: String, cwd: String, title: String, modified: Date, bytes: Int64 = 0, preview: String? = nil
+  ) {
     self.id = id
     self.cwd = cwd
     self.title = title
     self.modified = modified
+    self.bytes = bytes
     project = Project(cwd: cwd)
     let text = (preview ?? title).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     if text.hasPrefix("<scheduled-task") {
-      category = "定时任务"
+      category = .task
       if let match = text.firstMatch(of: #/\bname=["']([^"']+)["']/#) {
         label = String(match.1)
       } else {
-        label = "未命名定时任务"
+        label = ""
       }
     } else if text.hasPrefix("<system-reminder") {
-      category = "系统提醒"
-      label = "系统提醒"
+      category = .reminder
+      label = ""
     } else if text.hasPrefix("<command-name") {
-      category = "命令"
-      label = "Claude 命令"
+      category = .command
+      label = ""
     } else {
-      category = "对话"
-      label = text.isEmpty ? "未命名对话" : text
+      category = .conversation
+      label = text
     }
   }
 
@@ -108,11 +101,12 @@ struct Chat: Identifiable, Hashable {
 struct ChatGroup: Identifiable {
   struct Key: Hashable {
     let project: Project
-    let category: String
+    let category: ChatKind
     let label: String
   }
   let id: Key
   let chats: [Chat]
+  var bytes: Int64 { chats.bytes }
   static func groups(_ chats: [Chat]) -> [ChatGroup] {
     Dictionary(grouping: chats) { Key(project: $0.project, category: $0.category, label: $0.label) }
       .map { ChatGroup(id: $0.key, chats: $0.value.sorted(by: Chat.newestFirst)) }
@@ -162,19 +156,38 @@ enum ConversationRow: Identifiable {
   }
 
   static func rows(
-    _ sections: [ProjectSection], expanded: Set<Project>, openGroups: Set<ChatGroup.Key>
+    _ sections: [ProjectSection], expanded: Set<Project>, openGroups: Set<ChatGroup.Key>,
+    sort: SortField = .modified, descending: Bool = true
   ) -> [ConversationRow] {
+    // Change only display order. The first source chat always means most recently modified.
+    func ordered(_ lhs: [Chat], _ rhs: [Chat]) -> Bool {
+      if sort == .size, lhs.bytes != rhs.bytes {
+        return descending ? lhs.bytes > rhs.bytes : lhs.bytes < rhs.bytes
+      }
+      return descending ? Chat.newestFirst(lhs[0], rhs[0]) : Chat.newestFirst(rhs[0], lhs[0])
+    }
     var result = [ConversationRow]()
-    for section in sections {
+    let projects = sections.sorted { a, b in
+      if a.id == .temporary { return false }
+      if b.id == .temporary { return true }
+      return ordered(a.chats, b.chats)
+    }
+    for section in projects {
       result.append(.section(section))
       guard expanded.contains(section.id) else { continue }
-      for group in section.groups {
+      for group in section.groups.sorted(by: { ordered($0.chats, $1.chats) }) {
         if group.chats.count == 1 {
           result.append(.chat(group.chats[0], nested: false))
         } else {
           result.append(.group(group))
           if openGroups.contains(group.id) {
-            result += group.chats.map { .chat($0, nested: true) }
+            let sorted = group.chats.sorted { a, b in
+              if sort == .size, a.bytes != b.bytes {
+                return descending ? a.bytes > b.bytes : a.bytes < b.bytes
+              }
+              return descending ? Chat.newestFirst(a, b) : Chat.newestFirst(b, a)
+            }
+            result += sorted.map { .chat($0, nested: true) }
           }
         }
       }

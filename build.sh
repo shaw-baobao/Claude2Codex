@@ -2,10 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 app=.build/Claude2Codex.app
-mkdir -p "$app/Contents/MacOS"
+resources="$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$resources"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-swiftc -swift-version 5 Sources/Bridge.swift Sources/ConversationList.swift Tests/main.swift -o .build/test
+core=(Sources/{Bridge,ConversationList,Localization,Library}.swift)
+swiftc -swift-version 5 "${core[@]}" Tests/main.swift -o .build/test
 .build/test
+for lang in Resources/*.lproj; do
+  plutil -lint "$lang/Localizable.strings"
+  ditto "$lang" "$resources/$(basename "$lang")"
+done
+xcrun actool "$PWD/Assets/AppIcon.icon" --compile "$PWD/$resources" \
+  --app-icon AppIcon --platform macosx --target-device mac \
+  --minimum-deployment-target "$MACOSX_DEPLOYMENT_TARGET" \
+  --output-partial-info-plist "$PWD/.build/icon.plist" --output-format human-readable-text --warnings --errors
 swiftc -swift-version 5 -O Sources/*.swift -o "$app/Contents/MacOS/Claude2Codex"
 cp Info.plist "$app/Contents/"
 codesign -fs - "$app"
