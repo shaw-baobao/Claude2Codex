@@ -121,6 +121,8 @@ struct Summary {
   let skipped: Int
   let archived: Int
   let uncertain: Int
+  let pendingProjects: Int
+  let missingFolder: Int
   let remaining: Int
   var total: Int { verified + skipped + archived + uncertain + remaining }
   init(_ records: [Record], requested: Int? = nil) {
@@ -128,6 +130,8 @@ struct Summary {
     skipped = records.lazy.filter { $0.status == "skipped" }.count
     archived = records.lazy.filter { $0.status == "archived" }.count
     uncertain = records.count - verified - skipped - archived
+    pendingProjects = records.lazy.filter(\.needsProject).count
+    missingFolder = records.lazy.filter { $0.status == "missingFolder" }.count
     remaining = max(0, (requested ?? records.count) - records.count)
   }
 }

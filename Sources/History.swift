@@ -24,6 +24,7 @@ struct HistorySheet: View {
   @State private var busy = true
   @State private var error: String?
   @State private var confirm = false
+  @State private var retry: HistoryEntry?
 
   private func load() async {
     busy = true
@@ -40,7 +41,7 @@ struct HistorySheet: View {
     } catch { self.error = text.error(error) }
     busy = false
   }
-  private func archive(_ item: HistoryEntry) {
+  private func update(_ item: HistoryEntry, retryProjects: Bool = false) {
     busy = true
     error = nil
     let root = home
@@ -48,7 +49,8 @@ struct HistorySheet: View {
       do {
         try await Task.detached(priority: .userInitiated) {
           var batch = try Batch(folder: item.id)
-          try batch.archive(Bridge(home: root))
+          let api = try Bridge(home: root)
+          if retryProjects { try batch.retryProjects(api) } else { try batch.archive(api) }
         }.value
       } catch { self.error = text.error(error) }
       await load()
@@ -75,6 +77,9 @@ struct HistorySheet: View {
             }
           }
           Spacer()
+          if let count = item.summary?.pendingProjects, count > 0 {
+            Button(text("project.retry")) { retry = item }
+          }
           Button(text("backup")) {
             if !NSWorkspace.shared.open(item.id) { error = text("open.error") }
           }
@@ -96,14 +101,25 @@ struct HistorySheet: View {
         Spacer()
         Button(text("done")) { dismiss() }.keyboardShortcut(.defaultAction).disabled(busy)
       }
-    }.frame(width: 590, height: 380).padding(24)
+    }.frame(width: 680, height: 380).padding(24)
       .interactiveDismissDisabled(busy)
       .task { await load() }
       .alert(text("archive.title"), isPresented: $confirm, presenting: chosen) { item in
         Button(text("cancel"), role: .cancel) {}
-        Button(text("archive")) { archive(item) }
+        Button(text("archive")) { update(item) }
       } message: { _ in
         Text(text("archive.note"))
+      }
+      .alert(
+        text("project.retry"),
+        isPresented: Binding(
+          get: { retry != nil }, set: { if !$0 { retry = nil } }
+        ), presenting: retry
+      ) { item in
+        Button(text("cancel"), role: .cancel) {}
+        Button(text("project.retry")) { update(item, retryProjects: true) }
+      } message: { item in
+        Text(text("project.retry.note", text.number(item.summary?.pendingProjects ?? 0)))
       }
   }
 }

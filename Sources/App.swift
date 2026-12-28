@@ -3,7 +3,11 @@ import SwiftUI
 @main struct Claude2Codex: App {
   var body: some Scene {
     Window("Claude2Codex", id: "main") {
-      Workspace().frame(minWidth: 820, minHeight: 560)
+      #if DISTRIBUTION
+        Launch()
+      #else
+        Workspace().frame(minWidth: 820, minHeight: 560)
+      #endif
     }
     .defaultSize(width: 1040, height: 710)
     .commands { SidebarCommands() }

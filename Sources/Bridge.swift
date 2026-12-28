@@ -27,17 +27,18 @@ final class Bridge {
     guard let path = desktopService?.path, let end = path.range(of: ".app/") else { return nil }
     return URL(fileURLWithPath: String(path[..<end.lowerBound]) + ".app")
   }
-  init(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+  init(home: URL = FileManager.default.homeDirectoryForCurrentUser, sourceHome: URL? = nil) throws {
     let env = ProcessInfo.processInfo.environment
     self.home = home
     guard let path = Self.desktopService?.path else { throw Problem("error.install") }
     var e = env
-    e["HOME"] = home.path
-    e["CLAUDE_CONFIG_DIR"] = home.appendingPathComponent(".claude").path
+    let source = sourceHome ?? home
+    e["HOME"] = source.path
+    e["CLAUDE_CONFIG_DIR"] = source.appendingPathComponent(".claude").path
     let target = home.appendingPathComponent(".codex")
     e["CODEX_HOME"] = target.path
     process.environment = e
-    process.currentDirectoryURL = home
+    process.currentDirectoryURL = source
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = ["app-server"]
     process.standardInput = input
@@ -48,7 +49,7 @@ final class Bridge {
       let hello = try call(
         "initialize",
         [
-          "clientInfo": ["name": "Claude2Codex", "version": "0.4.1"],
+          "clientInfo": ["name": "Claude2Codex", "version": "0.5.1"],
           "capabilities": ["experimentalApi": true],
         ])
       guard let actual = hello["codexHome"] as? String,
@@ -91,9 +92,11 @@ final class Bridge {
       offset = buffer.startIndex + length
     }
   }
-  func call(_ method: String, _ params: Object) throws -> Object {
+  func call(_ method: String, _ params: Object? = nil) throws -> Object {
     sequence += 1
-    try send(["id": sequence, "method": method, "params": params])
+    var request: Object = ["id": sequence, "method": method]
+    request["params"] = params
+    try send(request)
     var job: String?
     while true {
       let obj = try next()
@@ -130,6 +133,9 @@ struct Record: Codable {
   let cwd: String
   var thread: String?
   var status: String
+  var destination: ProjectDestination?
+  var originalCwd: String?
+  var needsProject: Bool { status == "projectPending" && thread != nil && destination != nil }
 }
 struct Batch {
   let folder: URL
@@ -153,24 +159,56 @@ struct Batch {
     try JSONEncoder().encode(records).write(to: manifest, options: .atomic)
   }
   mutating func run(
-    _ chats: [Chat], _ api: Bridge, shouldStop: () -> Bool = { false }, progress: (Int) -> Void
+    _ chats: [Chat], _ api: Bridge, plan: ProjectPlan,
+    shouldStop: () -> Bool = { false }, progress: (Int) -> Void
   ) throws {
-    for start in stride(from: 0, to: chats.count, by: 10) {
+    guard records.isEmpty, plan.ready,
+      Set(chats.compactMap { plan.root(for: $0.project) }) == Set(plan.selected.keys)
+    else {
+      throw Problem("error.projects")
+    }
+    if !plan.selected.isEmpty {
+      let current = try api.projects()
+      for target in plan.selected.values { _ = try target.existing(in: current) }
+    }
+    let previous = try api.importedSourceKeys()
+    var destinations = plan.selected
+    var start = 0
+    while start < chats.count {
       if shouldStop() { return }
-      let group = Array(chats[start..<min(start + 10, chats.count)])
+      let copies = plan.usesCopy(chats[start])
+      let group = Array(chats[start...].prefix(10).prefix { plan.usesCopy($0) == copies })
       for chat in group {
         guard Catalog(home: api.home).valid(chat.id) else { throw Problem("error.source") }
         try FileManager.default.copyItem(
           at: URL(fileURLWithPath: chat.id),
           to: folder.appendingPathComponent("\(records.count).jsonl"))
-        records.append(Record(path: chat.id, cwd: chat.cwd, status: "pending"))
+        let duplicate = previous.contains(sourceKey(chat.id))
+        let cwd = duplicate ? chat.cwd : try plan.directory(for: chat, home: api.home)
+        records.append(
+          Record(
+            path: chat.id, cwd: cwd, status: duplicate ? "skipped" : "pending",
+            destination: plan.root(for: chat.project).flatMap { destinations[$0] },
+            originalCwd: cwd == chat.cwd ? nil : chat.cwd))
       }
       try save()
-      let rows = try api.migrate(group)
-      for i in start..<records.count {
+      let rows: [Object]
+      if copies {
+        rows = try migrateCopies(group, startingAt: start, home: api.home)
+      } else {
+        let pending = group.enumerated().compactMap { offset, chat in
+          records[start + offset].status == "pending" ? chat : nil
+        }
+        rows = pending.isEmpty ? [] : try api.migrate(pending)
+      }
+      for i in start..<records.count where records[i].status == "pending" {
         guard let row = rows.first(where: { $0["source"] as? String == records[i].path }) else {
-          records[i].status =
-            rows.contains(where: { $0["failed"] as? Bool == true }) ? "unknown" : "skipped"
+          if ProjectPlan.unavailable(records[i].cwd) {
+            records[i].status = "missingFolder"
+          } else {
+            records[i].status =
+              rows.contains(where: { $0["failed"] as? Bool == true }) ? "unknown" : "skipped"
+          }
           continue
         }
         guard let id = row["target"] as? String, UUID(uuidString: id) != nil else {
@@ -178,19 +216,28 @@ struct Batch {
           continue
         }
         records[i].thread = id
-        records[i].status = "unverified"
+        records[i].status = records[i].destination == nil ? "unverified" : "projectPending"
       }
       try save()
-      for i in start..<records.count {
+      let indices = start..<records.count
+      for i in indices where records[i].status == "unverified" {
         guard let id = records[i].thread else { continue }
-        if let t = try? api.call("thread/read", ["threadId": id])["thread"] as? Object,
-          t["cwd"] as? String == records[i].cwd, t["id"] as? String == id
-        {
+        do {
+          guard try api.readProjectID(thread: id, cwd: records[i].cwd) == nil else { continue }
           records[i].status = "verified"
+        } catch { continue }
+      }
+      if indices.contains(where: { records[$0].thread != nil && records[$0].destination == nil }) {
+        try save()
+      }
+      try assignProjects(api, indices: indices)
+      for i in indices {
+        if let target = records[i].destination, target.id != nil {
+          destinations[target.root] = target
         }
       }
-      try save()
       progress(records.count)
+      start = records.count
     }
   }
   mutating func archive(_ api: Bridge) throws {

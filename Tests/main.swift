@@ -1,5 +1,10 @@
 import Foundation
 
+if CommandLine.arguments.count == 2 {
+  try checkInstallation(URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
+  exit(0)
+}
+
 let fm = FileManager.default
 let home = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(".build")
   .appendingPathComponent(UUID().uuidString)
@@ -15,6 +20,8 @@ for n in 0..<12 {
       "Library/Application Support/Claude/scratch-workspaces/session/scratch-\(n)")
   case 2, 3:
     cwd = home.appendingPathComponent("project-0/.claude/worktrees/test-\(n)")
+  case 4:
+    cwd = home.appendingPathComponent("another/project-0")
   default:
     cwd = home.appendingPathComponent("project-\(n%2)")
   }
@@ -36,15 +43,48 @@ let chats = try Catalog(home: home).scan().0
 print("Detected", chats.count)
 precondition(chats.count == 12)
 let sections = ProjectSection.sections(chats)
-precondition(sections.count == 3 && sections.last?.id == .temporary)
+precondition(sections.count == 4 && sections.last?.id == .temporary)
 precondition(sections.last?.chats.count == 2 && chats.filter(\.isWorktree).count == 2)
 precondition(
   sections.first { $0.id == .folder(home.appendingPathComponent("project-0").path) }?.chats.count
-    == 6)
+    == 5)
 precondition(chats.allSatisfy { $0.item["cwd"] as? String == $0.cwd })
+let mainRoot = home.appendingPathComponent("project-0").path
+let otherRoot = home.appendingPathComponent("another/project-0").path
+let newRoot = home.appendingPathComponent("project-1").path
+let mainProject = try api.createProject(root: mainRoot, name: "project-0")
+let plan = try ProjectPlan.load(chats, home: home)
+precondition(plan.ready && plan.selected.count == 3 && plan.missing.isEmpty)
+precondition(plan.selected[mainRoot]?.id == mainProject.id)
+precondition(
+  plan.selected[otherRoot]?.id == nil && plan.selected[otherRoot]?.name != mainProject.name)
+precondition(plan.selected[newRoot]?.name == "project-1")
+let beforeImport = try api.projects()
+precondition(beforeImport.count == 1)
+let shared = try CodexProject([
+  "id": "shared", "name": "Team", "roots": [["path": "/other"], ["path": mainRoot + "/"]],
+])
+var ambiguous = ProjectPlan(chats, existing: [shared, mainProject])
+precondition(!ambiguous.ready && ambiguous.selected[mainRoot] == nil)
+ambiguous.choose(shared, for: mainRoot)
+precondition(ambiguous.ready && ambiguous.selected[mainRoot]?.id == shared.id)
+let secondary = ProjectPlan(chats.filter { $0.cwd == mainRoot }, existing: [shared])
+precondition(secondary.selected[mainRoot]?.id == shared.id)
+let missing = home.appendingPathComponent("gone").path
+let offline = ProjectPlan(
+  [Chat(id: "missing", cwd: missing, title: "", modified: .distantPast)], existing: [])
+precondition(
+  offline.missing.contains(missing) && offline.missingCount == 1 && !fm.fileExists(atPath: missing))
+print("PASS: read-only project preview, exact roots, shared folders and disambiguation")
 var batch = try Batch(home: home)
-try batch.run(chats, api) { print("Processed", $0) }
+try batch.run(chats, api, plan: plan) { print("Processed", $0) }
 precondition(batch.records.allSatisfy { $0.status == "verified" })
+let checkAPI = try Bridge(home: home)
+let savedProjects = try checkAPI.projects(pageSize: 1)
+precondition(savedProjects.count == 3 && Set(savedProjects.map(\.name)).count == 3)
+precondition(savedProjects.first(where: { $0.roots.contains(mainRoot) })?.id == mainProject.id)
+let byRoot = Dictionary(uniqueKeysWithValues: savedProjects.map { ($0.roots[0], $0.id) })
+precondition(byRoot[otherRoot] != nil && byRoot[otherRoot] != mainProject.id)
 for (i, r) in batch.records.enumerated() {
   precondition(
     fm.contentsEqual(
@@ -53,9 +93,56 @@ for (i, r) in batch.records.enumerated() {
   let body = String(decoding: try JSONSerialization.data(withJSONObject: t), as: UTF8.self)
   precondition(body.contains("Hello user") && body.contains("Hello assistant"))
   let original = chats[i]
+  let assigned = try checkAPI.readProjectID(thread: r.thread!, cwd: original.cwd)
+  if let root = original.project.root {
+    precondition(assigned != nil && assigned == byRoot[root] && r.destination?.id == assigned)
+    if original.isWorktree { precondition(assigned == mainProject.id) }
+  } else {
+    precondition(assigned == nil && r.destination == nil)
+  }
   precondition((t["thread"] as? Object)?["cwd"] as? String == original.cwd)
   precondition(body.contains(original.title))
 }
+for section in sections {
+  let filter: Any = section.id.root.flatMap { byRoot[$0] as Any? } ?? NSNull()
+  let listed = try checkAPI.call("thread/list", ["projectId": filter, "sourceKinds": ["vscode"]])
+  let ids = (listed["data"] as! [Object]).compactMap { $0["id"] as? String }
+  let expected = batch.records.filter { Project(cwd: $0.cwd) == section.id }.compactMap(\.thread)
+  precondition(Set(ids) == Set(expected))
+}
+print(
+  "PASS: independent Codex readback by project, worktree cwd, separate names and temporary chats")
+let member = batch.records.firstIndex { $0.cwd == mainRoot }!
+let memberID = batch.records[member].thread!
+let oldReport = try JSONDecoder().decode(
+  Record.self,
+  from: Data(
+    #"{"path":"/old","cwd":"/old","status":"verified"}"#.utf8))
+precondition(oldReport.destination == nil && !oldReport.needsProject)
+batch.records[member].status = "projectPending"
+try batch.save()
+var interrupted = try Batch(folder: batch.folder)
+precondition(Summary(interrupted.records).pendingProjects == 1)
+_ = try api.call("thread/metadata/update", ["threadId": memberID, "projectId": byRoot[otherRoot]!])
+do {
+  try interrupted.retryProjects(api)
+  preconditionFailure("Must not move a chat that the user has already assigned elsewhere")
+} catch let issue as Problem { precondition(issue.text == "error.projectChanged") }
+let unchanged = try api.readProjectID(thread: memberID, cwd: mainRoot)
+precondition(unchanged == byRoot[otherRoot])
+_ = try api.call("thread/metadata/update", ["threadId": memberID, "projectId": ""])
+try interrupted.retryProjects(api)
+let repaired = try api.readProjectID(thread: memberID, cwd: mainRoot)
+precondition(repaired == mainProject.id && interrupted.records[member].status == "verified")
+let stillSame = try api.projects()
+precondition(stillSame.count == savedProjects.count)
+var stale = try Batch(home: home)
+do {
+  try stale.run([chats[member]], api, plan: secondary) { _ in }
+  preconditionFailure("A stale project choice must stop before import")
+} catch let issue as Problem { precondition(issue.text == "error.projectChanged") }
+precondition(stale.records.isEmpty)
+print("PASS: retry without reimporting, previous reports, stale plans and manual assignments")
 let duplicates = try api.migrate(chats)
 precondition(duplicates.isEmpty)
 var reload = try Batch(folder: batch.folder)
@@ -214,7 +301,89 @@ print(
 
 var partial = try Batch(home: home)
 var processed = 0
-try partial.run(chats, api, shouldStop: { processed >= 10 }) { processed = $0 }
+try partial.run(chats, api, plan: plan, shouldStop: { processed >= 10 }) { processed = $0 }
 precondition(processed == 10 && partial.records.count == 10)
 precondition(Summary(partial.records, requested: chats.count).remaining == 2)
 print("PASS: stop at the next batch boundary")
+
+// The service silently omits conversations whose original folder no longer exists.
+func mockConversation(_ cwd: String) throws -> Chat {
+  let lostID = UUID().uuidString.lowercased()
+  let lostSource = projects.appendingPathComponent("test-0/\(lostID).jsonl")
+  let lostLines = try ["user", "assistant"].map { role -> String in
+    let data: Object = [
+      "sessionId": lostID, "timestamp": "2024-02-21T01:01:01Z", "type": role,
+      "uuid": UUID().uuidString, "cwd": cwd,
+      "message": ["role": role, "content": "Test \(role) in \(cwd)"],
+    ]
+    return String(decoding: try JSONSerialization.data(withJSONObject: data), as: UTF8.self)
+  }
+  try (lostLines.joined(separator: "\n") + "\n").write(
+    to: lostSource, atomically: true, encoding: .utf8)
+  return Catalog(home: home).preview(lostSource)!
+}
+let lost = try mockConversation(missing)
+var missingBatch = try Batch(home: home)
+try missingBatch.run([lost], api, plan: offline) { _ in }
+let afterMissing = try api.projects()
+precondition(afterMissing.count == 3 && !fm.fileExists(atPath: missing))
+precondition(
+  Summary(missingBatch.records).missingFolder == 1 && Summary(missingBatch.records).skipped == 0)
+try fm.createDirectory(atPath: missing, withIntermediateDirectories: true)
+var restored = try Batch(home: home)
+try restored.run([lost], api, plan: offline) { _ in }
+let afterRestore = try api.projects()
+precondition(afterRestore.count == 4 && restored.records.first?.status == "verified")
+print("PASS: missing working folder reported, no empty project, successful import after restore")
+
+let goneWorktree = try mockConversation(mainRoot + "/.claude/worktrees/gone")
+let moved = try mockConversation(home.appendingPathComponent("old-project").path)
+let goneScratch = try mockConversation(
+  home.appendingPathComponent(
+    "Library/Application Support/Claude/scratch-workspaces/demo/extra"
+  ).path)
+let intact = try mockConversation(mainRoot)
+let alternatives = [goneWorktree, moved, goneScratch, intact]
+var recovery = try ProjectPlan.load(alternatives, home: home)
+precondition(recovery.missingCount == 3)
+recovery.replace(goneWorktree.project, with: .folder(mainRoot))
+recovery.replace(moved.project, with: .folder(newRoot))
+recovery.replace(goneScratch.project, with: .separateWorkspaces)
+precondition(recovery.missingCount == 0 && recovery.ready && !recovery.usesCopy(intact))
+let originals = try alternatives.map { try Data(contentsOf: URL(fileURLWithPath: $0.id)) }
+var recovered = try Batch(home: home)
+try recovered.run(alternatives, api, plan: recovery) { _ in }
+precondition(recovered.records.allSatisfy { $0.status == "verified" })
+precondition(
+  recovered.records[0].destination?.id == mainProject.id && recovered.records[0].cwd == mainRoot)
+precondition(
+  recovered.records[1].destination?.id == byRoot[newRoot] && recovered.records[1].cwd == newRoot)
+precondition(
+  recovered.records[2].destination == nil
+    && recovered.records[2].cwd.contains("Temporary Workspaces"))
+precondition(recovered.records[3].originalCwd == nil)
+for i in alternatives.indices {
+  let record = recovered.records[i]
+  let source = try Data(contentsOf: URL(fileURLWithPath: record.path))
+  let backup = try Data(contentsOf: recovered.folder.appendingPathComponent("\(i).jsonl"))
+  precondition(source == originals[i] && source == backup)
+  let t = try api.call("thread/read", ["threadId": record.thread!, "includeTurns": true])
+  let body = String(
+    decoding: try JSONSerialization.data(withJSONObject: t, options: [.withoutEscapingSlashes]),
+    as: UTF8.self)
+  precondition(body.contains("Test user in " + alternatives[i].cwd))
+  if i < 3 { precondition(record.originalCwd == alternatives[i].cwd) }
+}
+let leftover = try fm.contentsOfDirectory(atPath: recovered.folder.path)
+precondition(!leftover.contains(where: { $0.hasPrefix("Recovery-") }))
+var retried = try Batch(home: home)
+try retried.run(alternatives, api, plan: recovery) { _ in }
+precondition(Summary(retried.records).skipped == 4)
+try fm.createDirectory(atPath: goneWorktree.cwd, withIntermediateDirectories: true)
+let nowLive = try ProjectPlan.load([goneWorktree], home: home)
+var restoredOriginal = try Batch(home: home)
+try restoredOriginal.run([goneWorktree], api, plan: nowLive) { _ in }
+precondition(Summary(restoredOriginal.records).skipped == 1)
+print(
+  "PASS: opted-in folder recovery, original/backup integrity and deduplication after restoring folders"
+)

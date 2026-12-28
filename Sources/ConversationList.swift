@@ -1,6 +1,6 @@
 import Foundation
 
-// Project grouping is for browsing only. The importer always receives the recorded cwd.
+// Worktrees share a project with their parent. Chat.cwd stays unchanged for the import.
 enum Project: Hashable {
   case folder(String)
   case temporary
@@ -17,6 +17,10 @@ enum Project: Hashable {
     }
   }
 
+  var root: String? {
+    guard case .folder(let path) = self else { return nil }
+    return URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.path
+  }
 }
 
 enum ChatKind: Hashable { case task, reminder, command, conversation }

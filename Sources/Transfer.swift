@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TransferResult {
   let summary: Summary
@@ -7,19 +8,23 @@ struct TransferResult {
   let failure: String?
   let stopped: Bool
   static func run(
-    _ plan: Review, home: URL, text: L10n, progress: @escaping @Sendable (Int) -> Void
+    _ plan: Review, projects: ProjectPlan, home: URL, text: L10n,
+    progress: @escaping @Sendable (Int) -> Void
   ) -> TransferResult {
     var batch: Batch?
     var failure: String?
     do {
       let bridge = try Bridge(home: home)
       batch = try Batch(home: home)
-      try batch?.run(plan.chats, bridge, shouldStop: { Task.isCancelled }, progress: progress)
+      try batch?.run(
+        plan.chats, bridge, plan: projects, shouldStop: { Task.isCancelled }, progress: progress)
     } catch {
       failure = text.error(error)
     }
     let records = batch?.records ?? []
-    let resolved = records.filter { $0.status == "verified" || $0.status == "skipped" }
+    let resolved = records.filter {
+      $0.status == "verified" || $0.status == "skipped" || $0.needsProject
+    }
     return TransferResult(
       summary: Summary(records, requested: plan.chats.count), folder: batch?.folder,
       resolved: Set(resolved.map(\.path)), failure: failure,
@@ -38,8 +43,29 @@ struct TransferSheet: View {
   @State private var result: TransferResult?
   @State private var stopping = false
   @State private var openError = false
+  @State private var projects: ProjectPlan?
+  @State private var projectError: String?
+  @State private var reload = 0
+  @State private var choosing: Project?
+  @State private var showFolderPicker = false
+  @State private var invalidFolder = false
+
+  private func previewProjects() async {
+    projectError = nil
+    let sources = plan.chats
+    let home = home
+    do {
+      let preview = try await Task.detached(priority: .userInitiated) {
+        try ProjectPlan.load(sources, home: home)
+      }.value
+      if !Task.isCancelled { projects = preview }
+    } catch {
+      if !Task.isCancelled { projectError = text.error(error) }
+    }
+  }
+
   private func start() {
-    guard job == nil, !plan.insufficient else { return }
+    guard job == nil, !plan.insufficient, let projects, projects.ready else { return }
     let data = plan
     let target = home
     let strings = text
@@ -47,7 +73,7 @@ struct TransferSheet: View {
       Task { @MainActor in processed = value }
     }
     let task = Task.detached(priority: .userInitiated) {
-      TransferResult.run(data, home: target, text: strings, progress: update)
+      TransferResult.run(data, projects: projects, home: target, text: strings, progress: update)
     }
     job = task
     Task { @MainActor in
@@ -60,9 +86,109 @@ struct TransferSheet: View {
   var body: some View {
     VStack(spacing: 16) {
       if let result { complete(result) } else if job != nil { running } else { confirmation }
-    }.padding(26).frame(width: 540)
+    }.padding(26).frame(width: 568)
+      .task(id: reload) { await previewProjects() }
       .interactiveDismissDisabled(job != nil || result != nil)
       .alert(text("open.error"), isPresented: $openError) { Button(text("ok")) {} }
+      .alert(text("folder.invalid"), isPresented: $invalidFolder) { Button(text("ok")) {} }
+      .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder]) { result in
+        guard let source = choosing, let folder = try? result.get() else { return }
+        let path = folder.standardizedFileURL.path
+        guard path != "/", !ProjectPlan.unavailable(path), Project(cwd: path).root == path else {
+          invalidFolder = true
+          return
+        }
+        projects?.replace(source, with: .folder(path))
+      }
+  }
+
+  private func recoveryMenu(_ source: Project, count: Int, active: Bool) -> some View {
+    Menu {
+      if let root = source.root {
+        if !ProjectPlan.unavailable(root) {
+          Button(text("folder.parent")) { projects?.replace(source, with: .folder(root)) }
+        } else {
+          Button(text("folder.choose")) {
+            choosing = source
+            showFolderPicker = true
+          }
+        }
+      } else {
+        Button(text("folder.temporary")) {
+          projects?.replace(source, with: .separateWorkspaces)
+        }
+      }
+      if active {
+        Divider()
+        Button(text("folder.reset")) { projects?.replace(source, with: nil) }
+      }
+    } label: {
+      Text(text(active ? "folder.replaced" : "folder.missing", text.number(count)))
+        .foregroundStyle(active ? Color.accentColor : .orange)
+    }.fixedSize().controlSize(.small)
+  }
+
+  @ViewBuilder private func destinationRow(_ section: ProjectSection, _ preview: ProjectPlan)
+    -> some View
+  {
+    let root = preview.root(for: section.id)
+    let destination = root.flatMap { preview.selected[$0] }
+    let choices = root.flatMap { preview.choices[$0] } ?? []
+    let missing = section.chats.filter { preview.missing.contains($0.cwd) }.count
+    let replaced = preview.replacements[section.id] != nil
+    let detail =
+      replaced
+      ? (root.map { text.detail(.folder($0)) } ?? text("folder.separate")) : text.detail(section.id)
+    HStack(spacing: 10) {
+      Image(
+        systemName: missing > 0 && !replaced
+          ? "folder.badge.questionmark" : root == nil ? "ellipsis.bubble" : "folder"
+      )
+      .foregroundStyle(missing > 0 && !replaced ? Color.orange : Color.accentColor)
+      .frame(width: 20)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(destination?.name ?? text.project(section.id)).fontWeight(.medium).lineLimit(1)
+        Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+      }.help(detail)
+      Spacer(minLength: 0)
+      if missing > 0 {
+        recoveryMenu(section.id, count: missing, active: replaced)
+      }
+      if let root, choices.count > 1 {
+        Menu(text(destination == nil ? "project.choose" : "project.change")) {
+          ForEach(choices, id: \.id) { option in
+            Button {
+              projects?.choose(option, for: root)
+            } label: {
+              let primary = (option.roots.first ?? root) as NSString
+              let label = "\(option.name) · \(primary.abbreviatingWithTildeInPath)"
+              if destination?.id == option.id {
+                Label(label, systemImage: "checkmark")
+              } else {
+                Text(label)
+              }
+            }
+          }
+        }.fixedSize()
+      } else if missing < section.chats.count || replaced {
+        let creating = root != nil && destination?.id == nil
+        Text(text(root == nil ? "project.none" : creating ? "project.new" : "project.existing"))
+          .font(.callout).foregroundStyle(creating ? Color.accentColor : .secondary).fixedSize()
+      }
+      VStack(alignment: .trailing, spacing: 2) {
+        Text(text.count(section.chats.count))
+        Text(text.size(section.chats.bytes)).font(.caption).foregroundStyle(.secondary)
+      }.monospacedDigit().fixedSize().frame(
+        minWidth: text.language == .english ? 116 : 74, alignment: .trailing)
+    }.frame(height: 46).accessibilityElement(children: .contain)
+  }
+
+  private func metric(_ key: String, _ value: String) -> some View {
+    HStack {
+      Text(text(key)).foregroundStyle(.secondary)
+      Spacer()
+      Text(value).monospacedDigit()
+    }.accessibilityElement(children: .combine)
   }
 
   @ViewBuilder var confirmation: some View {
@@ -73,27 +199,28 @@ struct TransferSheet: View {
         .foregroundStyle(.secondary)
     }
     VStack(spacing: 0) {
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          ForEach(plan.sections) { section in
-            HStack(spacing: 8) {
-              Image(systemName: section.id == .temporary ? "ellipsis.bubble" : "folder")
-                .foregroundStyle(.tint)
-              Text(text.project(section.id)).lineLimit(1).help(text.detail(section.id))
-              Spacer()
-              Text(text.count(section.chats.count)).foregroundStyle(.secondary)
-              Text(text.size(section.chats.bytes)).monospacedDigit().frame(
-                width: 85, alignment: .trailing)
-            }.frame(height: 32)
+      if let projects {
+        ScrollView {
+          LazyVStack(spacing: 0) {
+            ForEach(plan.sections) { section in destinationRow(section, projects) }
           }
-        }
-      }.frame(height: CGFloat(min(plan.sections.count, 4)) * 32)
-      Divider().padding(.vertical, 6)
+        }.frame(height: CGFloat(min(plan.sections.count, 4)) * 46)
+      } else if let projectError {
+        HStack {
+          Label(projectError, systemImage: "exclamationmark.triangle").fixedSize(
+            horizontal: false, vertical: true)
+          Spacer()
+          Button(text("retry")) { reload += 1 }
+        }.padding(.vertical, 8)
+      } else {
+        ProgressView(text("project.checking")).controlSize(.small).padding(.vertical, 8)
+      }
+      Divider().padding(.vertical, 8)
       if let free = plan.free {
-        LabeledContent(text("available"), value: text.size(free))
+        metric("available", text.size(free))
       }
       if plan.chats.tasks > 0 {
-        LabeledContent(text("tasks"), value: text.number(plan.chats.tasks))
+        metric("tasks", text.number(plan.chats.tasks)).padding(.top, 5)
       }
     }.padding(14).background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 12))
     VStack(alignment: .leading, spacing: 8) {
@@ -104,15 +231,27 @@ struct TransferSheet: View {
       if plan.hidden > 0 {
         Label(text("hidden", text.number(plan.hidden)), systemImage: "eye.slash")
       }
+      if let projects, !projects.missing.isEmpty {
+        if projects.missingCount > 0 {
+          Label(
+            text("project.offline", text.number(projects.missingCount)),
+            systemImage: "folder.badge.questionmark")
+        }
+        if !projects.replacements.isEmpty {
+          Label(text("folder.copy"), systemImage: "folder.badge.gearshape")
+        }
+      }
       Label(text("backup.notice"), systemImage: "externaldrive.badge.checkmark")
-      Label(text("review.note"), systemImage: "info.circle")
+      if projects?.replacements.isEmpty != false {
+        Label(text("review.note"), systemImage: "info.circle")
+      }
     }.font(.callout).foregroundStyle(.secondary)
       .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
     HStack {
       Button(text("back")) { dismiss() }.keyboardShortcut(.cancelAction)
       Spacer()
       Button(text("start")) { start() }.buttonStyle(.borderedProminent)
-        .disabled(plan.insufficient)
+        .disabled(plan.insufficient || projects?.ready != true)
     }.controlSize(.large)
   }
   @ViewBuilder var running: some View {
@@ -141,11 +280,11 @@ struct TransferSheet: View {
     Text(text(outcome.stopped ? "stopped" : warning ? "attention" : "finished")).font(
       .title2.bold())
     VStack(spacing: 10) {
-      LabeledContent(text("verified"), value: text.number(report.verified))
-      LabeledContent(text("skipped"), value: text.number(report.skipped))
-      LabeledContent(text("uncertain"), value: text.number(report.uncertain))
+      metric("verified", text.number(report.verified))
+      metric("skipped", text.number(report.skipped))
+      metric("uncertain", text.number(report.uncertain))
       if report.remaining > 0 {
-        LabeledContent(text("remaining"), value: text.number(report.remaining))
+        metric("remaining", text.number(report.remaining))
       }
     }.padding(16).background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 12))
     if let error = outcome.failure {
@@ -153,7 +292,15 @@ struct TransferSheet: View {
     }
     if report.verified > 0 { Text(text("open.note")).foregroundStyle(.secondary) }
     if report.skipped > 0 { Text(text("skipped.note")).foregroundStyle(.secondary) }
-    if report.uncertain > 0 { Text(text("attention.note")).foregroundStyle(.secondary) }
+    if report.pendingProjects > 0 {
+      Text(text("project.pending", text.number(report.pendingProjects))).foregroundStyle(.secondary)
+    }
+    if report.missingFolder > 0 {
+      Text(text("project.restore", text.number(report.missingFolder))).foregroundStyle(.secondary)
+    }
+    if report.uncertain > report.pendingProjects + report.missingFolder {
+      Text(text("attention.note")).foregroundStyle(.secondary)
+    }
     HStack {
       if let url = outcome.folder {
         Button(text("backup")) { if !NSWorkspace.shared.open(url) { openError = true } }
