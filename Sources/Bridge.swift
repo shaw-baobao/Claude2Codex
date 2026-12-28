@@ -1,0 +1,262 @@
+import Foundation
+
+typealias Object = [String: Any]
+struct Problem: LocalizedError {
+  let text: String
+  init(_ text: String) { self.text = text }
+  var errorDescription: String? { text }
+}
+struct Chat: Identifiable, Hashable {
+  let id: String
+  let cwd: String
+  let title: String
+  var item: Object { ["path": id, "cwd": cwd, "title": title] }
+}
+
+final class Bridge {
+  let process = Process(), input = Pipe(), output = Pipe()
+  var buffer = Data()
+  var sequence = 0
+  let home: URL
+  init(testHome: URL? = nil) throws {
+    let env = ProcessInfo.processInfo.environment
+    home = testHome ?? FileManager.default.homeDirectoryForCurrentUser
+    let candidates = ["ChatGPT", "Codex"].flatMap { name in
+      let base = "/Applications/\(name).app/Contents/Resources/"
+      return [
+        base + "codex-cli/CodexCLI.app/Contents/MacOS/codex", base + "codex",
+        base + "codex-cli/bin/codex",
+      ]
+    }
+    guard let path = candidates.first(where: FileManager.default.isExecutableFile) else {
+      throw Problem("未找到桌面版 Codex，请安装到「应用程序」。")
+    }
+    var e = env
+    e["HOME"] = home.path
+    e["CLAUDE_CONFIG_DIR"] = home.appendingPathComponent(".claude").path
+    let target = home.appendingPathComponent(".codex")
+    e["CODEX_HOME"] = target.path
+    process.environment = e
+    process.currentDirectoryURL = home
+    process.executableURL = URL(fileURLWithPath: path)
+    process.arguments = ["app-server"]
+    process.standardInput = input
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    do {
+      let hello = try call(
+        "initialize",
+        [
+          "clientInfo": ["name": "Claude2Codex", "version": "0.1.0"],
+          "capabilities": ["experimentalApi": true],
+        ])
+      guard let actual = hello["codexHome"] as? String,
+        URL(fileURLWithPath: actual).resolvingSymlinksInPath().path
+          == target.resolvingSymlinksInPath().path
+      else { throw Problem("Codex 数据目录不匹配，已停止。") }
+      try send(["method": "initialized"])
+    } catch {
+      process.terminate()
+      throw error
+    }
+  }
+  deinit {
+    try? input.fileHandleForWriting.close()
+    if process.isRunning { process.terminate() }
+  }
+  func send(_ obj: Object) throws {
+    var bytes = try JSONSerialization.data(withJSONObject: obj)
+    bytes.append(10)
+    try input.fileHandleForWriting.write(contentsOf: bytes)
+  }
+  func next() throws -> Object {
+    var offset = buffer.startIndex
+    while true {
+      if let end = buffer[offset...].firstIndex(of: 10) {
+        let line = buffer[..<end]
+        buffer.removeSubrange(...end)
+        guard let obj = try JSONSerialization.jsonObject(with: line) as? Object else {
+          throw Problem("无法解析桌面服务回复。")
+        }
+        return obj
+      }
+      let length = buffer.count
+      var descriptor = pollfd(
+        fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+      guard poll(&descriptor, 1, 120000) > 0 else { throw Problem("桌面服务响应超时，请先核对导入历史。") }
+      let chunk = output.fileHandleForReading.availableData
+      guard !chunk.isEmpty else { throw Problem("桌面服务已退出，请检查版本后重试。") }
+      buffer.append(chunk)
+      offset = buffer.startIndex + length
+    }
+  }
+  func call(_ method: String, _ params: Object) throws -> Object {
+    sequence += 1
+    try send(["id": sequence, "method": method, "params": params])
+    var job: String?
+    while true {
+      let obj = try next()
+      if obj["id"] as? Int == sequence {
+        guard let result = obj["result"] as? Object else {
+          throw Problem("桌面服务拒绝了 \(method)，请检查版本或查看导入历史。")
+        }
+        if method != "externalAgentConfig/import" { return result }
+        guard let id = result["importId"] as? String else { throw Problem("未收到导入编号。") }
+        job = id
+      } else if let job, obj["method"] as? String == "externalAgentConfig/import/completed",
+        let data = obj["params"] as? Object, data["importId"] as? String == job
+      {
+        return data
+      }
+    }
+  }
+  func migrate(_ chats: [Chat]) throws -> [Object] {
+    let entry: Object = [
+      "itemType": "SESSIONS", "description": "Claude Code",
+      "details": ["sessions": chats.map(\.item)],
+    ]
+    let result = try call("externalAgentConfig/import", ["migrationItems": [entry]])
+    guard let rows = result["itemTypeResults"] as? [Object],
+      let sessions = rows.first(where: { $0["itemType"] as? String == "SESSIONS" }),
+      let ok = sessions["successes"] as? [Object], let failures = sessions["failures"] as? [Object]
+    else { throw Problem("未收到完整的导入结果。") }
+    return ok + failures.map { ["source": $0["source"] as? String ?? "", "failed": true] }
+  }
+}
+
+struct Record: Codable {
+  let path: String
+  let cwd: String
+  var thread: String?
+  var status: String
+}
+struct Batch {
+  let folder: URL
+  var records = [Record]()
+  var manifest: URL { folder.appendingPathComponent("results.json") }
+  static func base(_ home: URL) -> URL {
+    home.appendingPathComponent("Library/Application Support/Claude2Codex/Batches")
+  }
+  init(home: URL) throws {
+    folder = Self.base(home).appendingPathComponent(
+      "\(Int(Date().timeIntervalSince1970))-\(UUID())")
+    try FileManager.default.createDirectory(
+      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  }
+  init(folder: URL) throws {
+    self.folder = folder
+    records = try JSONDecoder().decode(
+      [Record].self, from: Data(contentsOf: folder.appendingPathComponent("results.json")))
+  }
+  mutating func save() throws {
+    try JSONEncoder().encode(records).write(to: manifest, options: .atomic)
+  }
+  mutating func run(_ chats: [Chat], _ api: Bridge, progress: (Int) -> Void) throws {
+    for start in stride(from: 0, to: chats.count, by: 10) {
+      let group = Array(chats[start..<min(start + 10, chats.count)])
+      for chat in group {
+        guard Catalog(home: api.home).valid(chat.id) else { throw Problem("来源文件已变化，请重新扫描。") }
+        try FileManager.default.copyItem(
+          at: URL(fileURLWithPath: chat.id),
+          to: folder.appendingPathComponent("\(records.count).jsonl"))
+        records.append(Record(path: chat.id, cwd: chat.cwd, status: "pending"))
+      }
+      try save()
+      let rows = try api.migrate(group)
+      for i in start..<records.count {
+        guard let row = rows.first(where: { $0["source"] as? String == records[i].path }) else {
+          records[i].status =
+            rows.contains(where: { $0["failed"] as? Bool == true }) ? "unknown" : "skipped"
+          continue
+        }
+        guard let id = row["target"] as? String, UUID(uuidString: id) != nil else {
+          records[i].status = "failed"
+          continue
+        }
+        records[i].thread = id
+        records[i].status = "unverified"
+      }
+      try save()
+      for i in start..<records.count {
+        guard let id = records[i].thread else { continue }
+        if let t = try? api.call("thread/read", ["threadId": id])["thread"] as? Object,
+          t["cwd"] as? String == records[i].cwd, t["id"] as? String == id
+        {
+          records[i].status = "verified"
+        }
+      }
+      try save()
+      progress(records.count)
+    }
+  }
+  mutating func archive(_ api: Bridge) throws {
+    for i in records.indices where records[i].status != "archived" {
+      guard let id = records[i].thread else { continue }
+      _ = try api.call("thread/archive", ["threadId": id])
+      records[i].status = "archived"
+      try save()
+    }
+  }
+}
+
+struct Catalog {
+  let home: URL
+  var root: URL { home.appendingPathComponent(".claude/projects") }
+  func valid(_ path: String) -> Bool {
+    let file = URL(fileURLWithPath: path)
+    return file.resolvingSymlinksInPath().path == path && file.pathExtension == "jsonl"
+      && file.deletingLastPathComponent().deletingLastPathComponent().path == root.path
+      && (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+  }
+
+  func preview(_ url: URL) -> Chat? {
+    guard valid(url.path), let stream = fopen(url.path, "r") else { return nil }
+    var line: UnsafeMutablePointer<CChar>?
+    var capacity = 0
+    defer {
+      free(line)
+      fclose(stream)
+    }
+    while true {
+      let size = getline(&line, &capacity, stream)
+      guard size > 0, let line else { return nil }
+      guard
+        let row = try? JSONSerialization.jsonObject(
+          with: Data(bytesNoCopy: line, count: size, deallocator: .none)) as? Object,
+        row["type"] as? String == "user", row["isMeta"] as? Bool != true,
+        let cwd = row["cwd"] as? String, cwd.hasPrefix("/"),
+        let message = row["message"] as? Object
+      else { continue }
+      let content = message["content"]
+      let text =
+        content as? String ?? (content as? [Object])?.first(where: {
+          $0["type"] as? String == "text"
+        })?["text"] as? String
+      guard let text, !text.isEmpty else { continue }
+      return Chat(id: url.path, cwd: cwd, title: String(text.prefix(160)))
+    }
+  }
+  func scan() throws -> ([Chat], Int) {
+    let fm = FileManager.default
+    var files = [URL]()
+    guard fm.fileExists(atPath: root.path) else { return ([], 0) }
+    for dir in try fm.contentsOfDirectory(
+      at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)
+    where dir.resolvingSymlinksInPath().path == dir.path
+      && (try? dir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    {
+      files += try fm.contentsOfDirectory(
+        at: dir, includingPropertiesForKeys: [.contentModificationDateKey]
+      ).filter { $0.pathExtension == "jsonl" }
+    }
+    func date(_ url: URL) -> Date {
+      (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        ?? .distantPast
+    }
+    let rows = files.sorted { date($0) > date($1) }.compactMap { url in
+      autoreleasepool { preview(url) }
+    }
+    return (rows, files.count - rows.count)
+  }
+}
