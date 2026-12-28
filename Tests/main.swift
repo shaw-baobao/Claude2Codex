@@ -72,7 +72,7 @@ let secondary = ProjectPlan(chats.filter { $0.cwd == mainRoot }, existing: [shar
 precondition(secondary.selected[mainRoot]?.id == shared.id)
 let missing = home.appendingPathComponent("gone").path
 let offline = ProjectPlan(
-  [Chat(id: "missing", cwd: missing, title: "", modified: .distantPast)], existing: [])
+  [Chat(id: "missing", cwd: missing, title: "", lastMessage: .distantPast)], existing: [])
 precondition(
   offline.missing.contains(missing) && offline.missingCount == 1 && !fm.fileExists(atPath: missing))
 print("PASS: read-only project preview, exact roots, shared folders and disambiguation")
@@ -157,7 +157,7 @@ let samples = [
 ].enumerated().map { n, text in
   Chat(
     id: String(n), cwd: n == 5 ? "/b" : "/a", title: text,
-    modified: Date(timeIntervalSince1970: Double(n)))
+    lastMessage: Date(timeIntervalSince1970: Double(n)))
 }
 let groups = ChatGroup.groups(samples)
 precondition(groups.map { $0.chats.count } == [1, 1, 2, 2])
@@ -173,7 +173,7 @@ let paths = [
 ]
 precondition(paths.allSatisfy { Project(cwd: $0) == .folder($0) })
 precondition(Project(cwd: "/one/.claude/worktrees/task/src") == .folder("/one"))
-let distinct = paths.map { Chat(id: $0, cwd: $0, title: "Same name", modified: .distantPast) }
+let distinct = paths.map { Chat(id: $0, cwd: $0, title: "Same name", lastMessage: .distantPast) }
 precondition(ProjectSection.sections(distinct).count == paths.count)
 let testSections = ProjectSection.sections(samples)
 let closed = ConversationRow.rows(testSections, expanded: [], openGroups: [])
@@ -222,6 +222,8 @@ precondition(
 let fallback = try preview([original])
 precondition(fallback?.category == .reminder)
 print("PASS: skip wrappers across blocks and messages, keep source cwd and fallback")
+try checkTranscriptTimes(home)
+try checkSourcePaths(sample: chats[0])
 precondition(Chat.displayText("<pasted_content type=\"text\">原文</pasted_content>") == "原文")
 precondition(Chat.displayText("<pasted_content_example>原文") == "<pasted_content_example>原文")
 
@@ -248,8 +250,8 @@ library.update([])
 precondition(library.rows.isEmpty)
 let capacity = Review(chats: chats, visible: chats, free: 0)
 precondition(capacity.insufficient && capacity.bytes > 0 && capacity.hidden == 0)
-let small = Chat(id: "small", cwd: "/project", title: "1", modified: .distantFuture, bytes: 10)
-let large = Chat(id: "large", cwd: "/project", title: "2", modified: .distantPast, bytes: 90)
+let small = Chat(id: "small", cwd: "/project", title: "1", lastMessage: .distantFuture, bytes: 10)
+let large = Chat(id: "large", cwd: "/project", title: "2", lastMessage: .distantPast, bytes: 90)
 library.scope = .project(.folder("/project"))
 library.load(([small, large], 0))
 library.scope = .project(.folder("/project"))
@@ -291,6 +293,11 @@ for language in Language.allCases where language != .system {
     precondition(t(key) == value)
   }
   precondition(!t.count(42).contains("%@") && t.count(42).contains("42"))
+  let one = Review(chats: [small], visible: [small], free: nil)
+  let scheduled = Review(chats: groups[2].chats, visible: [], free: nil)
+  precondition(t.reviewSummary(one) == t("review.summary", t.count(1), t.size(one.bytes)))
+  precondition(t.reviewSummary(scheduled).hasSuffix(t("tasks")))
+  precondition(t.reviewSummary(review).contains(t.number(2)))
   precondition(t.label(samples[0]) == samples[0].label)
   precondition(t.label(samples[4]) == values["reminder"])
   precondition(t.error(Problem("error.exit")) == values["error.exit"])

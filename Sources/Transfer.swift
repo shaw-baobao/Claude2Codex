@@ -49,6 +49,9 @@ struct TransferSheet: View {
   @State private var choosing: Project?
   @State private var showFolderPicker = false
   @State private var invalidFolder = false
+  @State private var showingDetails = false
+
+  private var singleProject: Bool { plan.sections.count == 1 }
 
   private func previewProjects() async {
     projectError = nil
@@ -86,9 +89,9 @@ struct TransferSheet: View {
   var body: some View {
     VStack(spacing: 16) {
       if let result { complete(result) } else if job != nil { running } else { confirmation }
-    }.padding(26).frame(width: 568)
+    }.padding(24).frame(width: singleProject ? 484 : 568)
       .task(id: reload) { await previewProjects() }
-      .interactiveDismissDisabled(job != nil || result != nil)
+      .interactiveDismissDisabled(job != nil || result != nil || showingDetails)
       .alert(text("open.error"), isPresented: $openError) { Button(text("ok")) {} }
       .alert(text("folder.invalid"), isPresented: $invalidFolder) { Button(text("ok")) {} }
       .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder]) { result in
@@ -142,10 +145,11 @@ struct TransferSheet: View {
     HStack(spacing: 10) {
       Image(
         systemName: missing > 0 && !replaced
-          ? "folder.badge.questionmark" : root == nil ? "ellipsis.bubble" : "folder"
+          ? "folder.badge.questionmark" : root == nil ? "ellipsis.bubble.fill" : "folder.fill"
       )
+      .font(.title3)
       .foregroundStyle(missing > 0 && !replaced ? Color.orange : Color.accentColor)
-      .frame(width: 20)
+      .frame(width: 20).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(destination?.name ?? text.project(section.id)).fontWeight(.medium).lineLimit(1)
         Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -175,11 +179,13 @@ struct TransferSheet: View {
         Text(text(root == nil ? "project.none" : creating ? "project.new" : "project.existing"))
           .font(.callout).foregroundStyle(creating ? Color.accentColor : .secondary).fixedSize()
       }
-      VStack(alignment: .trailing, spacing: 2) {
-        Text(text.count(section.chats.count))
-        Text(text.size(section.chats.bytes)).font(.caption).foregroundStyle(.secondary)
-      }.monospacedDigit().fixedSize().frame(
-        minWidth: text.language == .english ? 116 : 74, alignment: .trailing)
+      if !singleProject {
+        VStack(alignment: .trailing, spacing: 2) {
+          Text(text.count(section.chats.count))
+          Text(text.size(section.chats.bytes)).font(.caption).foregroundStyle(.secondary)
+        }.monospacedDigit().fixedSize().frame(
+          minWidth: text.language == .english ? 116 : 74, alignment: .trailing)
+      }
     }.frame(height: 46).accessibilityElement(children: .contain)
   }
 
@@ -191,68 +197,94 @@ struct TransferSheet: View {
     }.accessibilityElement(children: .combine)
   }
 
-  @ViewBuilder var confirmation: some View {
-    TransferMark(size: 52)
-    VStack(spacing: 5) {
-      Text(text("review")).font(.title2.bold())
-      Text(text("review.summary", text.count(plan.chats.count), text.size(plan.bytes)))
-        .foregroundStyle(.secondary)
-    }
-    VStack(spacing: 0) {
-      if let projects {
+  @ViewBuilder private var destinations: some View {
+    if let projects {
+      if singleProject, let section = plan.sections.first {
+        destinationRow(section, projects)
+      } else {
         ScrollView {
           LazyVStack(spacing: 0) {
             ForEach(plan.sections) { section in destinationRow(section, projects) }
           }
         }.frame(height: CGFloat(min(plan.sections.count, 4)) * 46)
-      } else if let projectError {
-        HStack {
-          Label(projectError, systemImage: "exclamationmark.triangle").fixedSize(
-            horizontal: false, vertical: true)
-          Spacer()
-          Button(text("retry")) { reload += 1 }
-        }.padding(.vertical, 8)
-      } else {
-        ProgressView(text("project.checking")).controlSize(.small).padding(.vertical, 8)
       }
-      Divider().padding(.vertical, 8)
-      if let free = plan.free {
-        metric("available", text.size(free))
+    } else if let projectError {
+      HStack {
+        Label(projectError, systemImage: "exclamationmark.triangle")
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer()
+        Button(text("retry")) { reload += 1 }
       }
-      if plan.chats.tasks > 0 {
-        metric("tasks", text.number(plan.chats.tasks)).padding(.top, 5)
-      }
-    }.padding(14).background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 12))
-    VStack(alignment: .leading, spacing: 8) {
-      if plan.insufficient {
-        Label(text("storage.low"), systemImage: "exclamationmark.triangle.fill").foregroundStyle(
-          .red)
-      }
-      if plan.hidden > 0 {
-        Label(text("hidden", text.number(plan.hidden)), systemImage: "eye.slash")
-      }
-      if let projects, !projects.missing.isEmpty {
-        if projects.missingCount > 0 {
+    } else {
+      ProgressView(text("project.checking")).controlSize(.small)
+    }
+  }
+
+  private var details: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(text("review.details")).font(.headline)
+      metric("backup.local", text("backup.format"))
+      if let free = plan.free { metric("available", text.size(free)) }
+      Divider()
+      Text(text("backup.notice"))
+      Text(text(projects?.replacements.isEmpty == false ? "folder.copy" : "review.note"))
+    }
+    .font(.callout).fixedSize(horizontal: false, vertical: true)
+    .frame(width: 286, alignment: .leading).padding(16)
+  }
+
+  @ViewBuilder private var warnings: some View {
+    let missing = projects?.missingCount ?? 0
+    if plan.insufficient || plan.hidden > 0 || missing > 0 {
+      VStack(alignment: .leading, spacing: 6) {
+        if plan.insufficient, let free = plan.free {
+          Label(text("storage.low", text.size(free)), systemImage: "exclamationmark.triangle.fill")
+            .foregroundStyle(.red)
+        }
+        if missing > 0 {
           Label(
-            text("project.offline", text.number(projects.missingCount)),
-            systemImage: "folder.badge.questionmark")
+            text("project.offline", text.number(missing)), systemImage: "folder.badge.questionmark")
         }
-        if !projects.replacements.isEmpty {
-          Label(text("folder.copy"), systemImage: "folder.badge.gearshape")
+        if plan.hidden > 0 {
+          Label(text("hidden", text.number(plan.hidden)), systemImage: "eye.slash")
         }
       }
-      Label(text("backup.notice"), systemImage: "externaldrive.badge.checkmark")
-      if projects?.replacements.isEmpty != false {
-        Label(text("review.note"), systemImage: "info.circle")
-      }
-    }.font(.callout).foregroundStyle(.secondary)
-      .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-    HStack {
-      Button(text("back")) { dismiss() }.keyboardShortcut(.cancelAction)
+      .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  @ViewBuilder private var confirmation: some View {
+    VStack(spacing: 6) {
+      TransferMark(size: 52).padding(.bottom, 4)
+      Text(text("review")).font(.title2.bold())
+      Text(text.reviewSummary(plan))
+        .foregroundStyle(.secondary).multilineTextAlignment(.center)
+    }
+    destinations
+      .frame(maxWidth: .infinity, minHeight: 46)
+      .padding(.horizontal, 14).padding(.vertical, 9)
+      .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 12))
+    warnings
+    HStack(spacing: 10) {
+      Button {
+        showingDetails.toggle()
+      } label: {
+        Label(text("review.details"), systemImage: "info.circle")
+          .labelStyle(.iconOnly).font(.title2).frame(width: 26, height: 26)
+          .contentShape(Circle())
+      }.buttonStyle(.plain).foregroundStyle(.secondary)
+        .help(text("review.details"))
+        .popover(isPresented: $showingDetails) {
+          details.onExitCommand { showingDetails = false }
+        }
       Spacer()
+      Button(text("cancel"), role: .cancel) {
+        if showingDetails { showingDetails = false } else { dismiss() }
+      }.keyboardShortcut(.cancelAction)
       Button(text("start")) { start() }.buttonStyle(.borderedProminent)
         .disabled(plan.insufficient || projects?.ready != true)
-    }.controlSize(.large)
+    }.controlSize(.large).padding(.top, 4)
   }
   @ViewBuilder var running: some View {
     TransferMark(size: 58).padding(.top, 16)
@@ -260,29 +292,32 @@ struct TransferSheet: View {
     ProgressView(value: Double(processed), total: Double(plan.chats.count)).progressViewStyle(
       .linear)
     Text(text("processed", text.number(processed), text.number(plan.chats.count))).monospacedDigit()
-    Text(text("stop.note")).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(
-      .center)
     Button(text("stop")) {
       stopping = true
       job?.cancel()
-    }.disabled(stopping).controlSize(.large)
+    }.disabled(stopping).controlSize(.large).help(text("stop.note"))
   }
+  private func status(_ outcome: TransferResult) -> (symbol: String, title: String, color: Color) {
+    if outcome.summary.uncertain > 0 || outcome.failure != nil {
+      return ("exclamationmark.triangle.fill", text("attention"), .orange)
+    }
+    if outcome.stopped { return ("pause.circle.fill", text("stopped"), .orange) }
+    if outcome.summary.allSkipped { return ("tray", text("noneImported"), .secondary) }
+    return ("checkmark.circle.fill", text("finished"), .green)
+  }
+
   @ViewBuilder func complete(_ outcome: TransferResult) -> some View {
     let report = outcome.summary
-    let warning = report.uncertain > 0 || outcome.failure != nil
-    Image(
-      systemName: warning
-        ? "exclamationmark.triangle.fill"
-        : outcome.stopped ? "pause.circle.fill" : "checkmark.circle.fill"
-    )
-    .font(.system(size: 48)).foregroundStyle(
-      warning || outcome.stopped ? Color.orange : Color.green)
-    Text(text(outcome.stopped ? "stopped" : warning ? "attention" : "finished")).font(
-      .title2.bold())
+    let state = status(outcome)
+    Image(systemName: state.symbol)
+      .font(.system(size: 48)).foregroundStyle(state.color).accessibilityHidden(true)
+    Text(state.title).font(.title2.bold())
     VStack(spacing: 10) {
-      metric("verified", text.number(report.verified))
-      metric("skipped", text.number(report.skipped))
-      metric("uncertain", text.number(report.uncertain))
+      if !report.allSkipped { metric("verified", text.number(report.verified)) }
+      if report.skipped > 0 {
+        metric("skipped", text.number(report.skipped)).help(text("skipped.note"))
+      }
+      if report.uncertain > 0 { metric("uncertain", text.number(report.uncertain)) }
       if report.remaining > 0 {
         metric("remaining", text.number(report.remaining))
       }
@@ -290,8 +325,6 @@ struct TransferSheet: View {
     if let error = outcome.failure {
       Text(error).textSelection(.enabled).foregroundStyle(.secondary)
     }
-    if report.verified > 0 { Text(text("open.note")).foregroundStyle(.secondary) }
-    if report.skipped > 0 { Text(text("skipped.note")).foregroundStyle(.secondary) }
     if report.pendingProjects > 0 {
       Text(text("project.pending", text.number(report.pendingProjects))).foregroundStyle(.secondary)
     }

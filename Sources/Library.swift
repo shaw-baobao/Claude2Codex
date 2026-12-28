@@ -15,7 +15,7 @@ enum Scope: Hashable {
   }
 }
 
-enum SortField { case modified, size }
+enum SortField { case lastMessage, size }
 
 extension Array where Element == Chat {
   var bytes: Int64 { reduce(0) { $0 + $1.bytes } }
@@ -35,7 +35,7 @@ extension Array where Element == Chat {
   var query = "" { didSet { refresh(reset: true) } }
   var expanded = Set<Project>()
   var openGroups = Set<ChatGroup.Key>()
-  var sort: SortField = .modified
+  var sort: SortField = .lastMessage
   var descending = true
   var strings = L10n(.system) { didSet { if !query.isEmpty { refresh(reset: false) } } }
 
@@ -125,6 +125,7 @@ struct Summary {
   let missingFolder: Int
   let remaining: Int
   var total: Int { verified + skipped + archived + uncertain + remaining }
+  var allSkipped: Bool { skipped > 0 && skipped == total }
   init(_ records: [Record], requested: Int? = nil) {
     verified = records.lazy.filter { $0.status == "verified" }.count
     skipped = records.lazy.filter { $0.status == "skipped" }.count

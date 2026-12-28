@@ -41,6 +41,13 @@ struct L10n {
   }
   func number(_ n: Int) -> String { n.formatted(.number.locale(locale)) }
   func count(_ n: Int) -> String { self(n == 1 ? "count.one" : "count.many", number(n)) }
+  func reviewSummary(_ review: Review) -> String {
+    let summary = self("review.summary", count(review.chats.count), size(review.bytes))
+    let tasks = review.chats.tasks
+    if tasks == 0 { return summary }
+    if tasks == review.chats.count { return self("review.summary", summary, self("tasks")) }
+    return self("review.tasks", summary, number(tasks))
+  }
   func size(_ bytes: Int64) -> String {
     bytes.formatted(
       .byteCount(style: .file, allowedUnits: [.kb, .mb, .gb, .tb], spellsOutZero: false).locale(

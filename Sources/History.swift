@@ -59,8 +59,6 @@ struct HistorySheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Label(text("history"), systemImage: "clock.arrow.circlepath").font(.title2.bold())
-      Text(text("history.note")).foregroundStyle(.secondary).fixedSize(
-        horizontal: false, vertical: true)
       List(items) { item in
         HStack(spacing: 10) {
           VStack(alignment: .leading, spacing: 5) {
@@ -82,7 +80,7 @@ struct HistorySheet: View {
           }
           Button(text("backup")) {
             if !NSWorkspace.shared.open(item.id) { error = text("open.error") }
-          }
+          }.help(text("backup.help"))
           Button(text("archive")) {
             chosen = item
             confirm = true

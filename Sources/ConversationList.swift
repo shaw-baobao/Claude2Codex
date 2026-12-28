@@ -29,7 +29,7 @@ struct Chat: Identifiable, Hashable {
   let id: String
   let cwd: String
   let title: String
-  let modified: Date
+  let lastMessage: Date?
   let bytes: Int64
   let category: ChatKind
   let label: String
@@ -41,12 +41,13 @@ struct Chat: Identifiable, Hashable {
   }
 
   init(
-    id: String, cwd: String, title: String, modified: Date, bytes: Int64 = 0, preview: String? = nil
+    id: String, cwd: String, title: String, lastMessage: Date?, bytes: Int64 = 0,
+    preview: String? = nil
   ) {
     self.id = id
     self.cwd = cwd
     self.title = title
-    self.modified = modified
+    self.lastMessage = lastMessage
     self.bytes = bytes
     project = Project(cwd: cwd)
     let text = (preview ?? title).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -98,7 +99,14 @@ struct Chat: Identifiable, Hashable {
   var item: Object { ["path": id, "cwd": cwd, "title": title] }
 
   static func newestFirst(_ a: Chat, _ b: Chat) -> Bool {
-    a.modified == b.modified ? a.id < b.id : a.modified > b.modified
+    byMessageTime(a, b, descending: true)
+  }
+
+  static func byMessageTime(_ a: Chat, _ b: Chat, descending: Bool) -> Bool {
+    if a.lastMessage == b.lastMessage { return a.id < b.id }
+    guard let left = a.lastMessage else { return false }
+    guard let right = b.lastMessage else { return true }
+    return descending ? left > right : left < right
   }
 }
 
@@ -117,8 +125,9 @@ struct ChatGroup: Identifiable {
       .sorted { Chat.newestFirst($0.chats[0], $1.chats[0]) }
   }
   func latestOnly(_ selection: inout Set<String>) {
+    guard let latest = chats.first, latest.lastMessage != nil else { return }
     selection.subtract(chats.map(\.id))
-    selection.insert(chats[0].id)
+    selection.insert(latest.id)
   }
 }
 
@@ -161,14 +170,14 @@ enum ConversationRow: Identifiable {
 
   static func rows(
     _ sections: [ProjectSection], expanded: Set<Project>, openGroups: Set<ChatGroup.Key>,
-    sort: SortField = .modified, descending: Bool = true
+    sort: SortField = .lastMessage, descending: Bool = true
   ) -> [ConversationRow] {
-    // Change only display order. The first source chat always means most recently modified.
+    // Display sorting never changes the group's most recent conversation.
     func ordered(_ lhs: [Chat], _ rhs: [Chat]) -> Bool {
       if sort == .size, lhs.bytes != rhs.bytes {
         return descending ? lhs.bytes > rhs.bytes : lhs.bytes < rhs.bytes
       }
-      return descending ? Chat.newestFirst(lhs[0], rhs[0]) : Chat.newestFirst(rhs[0], lhs[0])
+      return Chat.byMessageTime(lhs[0], rhs[0], descending: descending)
     }
     var result = [ConversationRow]()
     let projects = sections.sorted { a, b in
@@ -189,7 +198,7 @@ enum ConversationRow: Identifiable {
               if sort == .size, a.bytes != b.bytes {
                 return descending ? a.bytes > b.bytes : a.bytes < b.bytes
               }
-              return descending ? Chat.newestFirst(a, b) : Chat.newestFirst(b, a)
+              return Chat.byMessageTime(a, b, descending: descending)
             }
             result += sorted.map { .chat($0, nested: true) }
           }

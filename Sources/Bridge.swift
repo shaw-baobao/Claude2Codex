@@ -121,6 +121,12 @@ final class Bridge {
       }
     }
   }
+  // Codex may report /private/var for a file that Foundation lists under /var.
+  // Use the same path spelling for results and history, without following symlinks.
+  static func importSource(_ row: Object) -> String? {
+    guard let path = row["source"] as? String, path.hasPrefix("/") else { return nil }
+    return URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL.path
+  }
   func migrate(_ chats: [Chat]) throws -> [Object] {
     let entry: Object = [
       "itemType": "SESSIONS", "description": "Claude Code",
@@ -209,7 +215,7 @@ struct Batch {
         rows = pending.isEmpty ? [] : try api.migrate(pending)
       }
       for i in start..<records.count where records[i].status == "pending" {
-        guard let row = rows.first(where: { $0["source"] as? String == records[i].path }) else {
+        guard let row = rows.first(where: { Bridge.importSource($0) == records[i].path }) else {
           if ProjectPlan.unavailable(records[i].cwd) {
             records[i].status = "missingFolder"
           } else {
@@ -259,7 +265,7 @@ struct Batch {
 
 struct Catalog {
   let home: URL
-  var root: URL { home.appendingPathComponent(".claude/projects") }
+  var root: URL { home.appendingPathComponent(".claude/projects").standardizedFileURL }
   func valid(_ path: String) -> Bool {
     let file = URL(fileURLWithPath: path)
     return file.resolvingSymlinksInPath().path == path && file.pathExtension == "jsonl"
@@ -275,15 +281,16 @@ struct Catalog {
       free(line)
       fclose(stream)
     }
-    let info = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-    let modified = info?.contentModificationDate ?? .distantPast
-    let bytes = Int64(info?.fileSize ?? 0)
+    var info = stat()
+    guard fstat(fileno(stream), &info) == 0 else { return nil }
+    let bytes = info.st_size
     var source: (cwd: String, title: String)?
     func chat(_ preview: String?) -> Chat? {
       guard let source else { return nil }
       return Chat(
-        id: url.path, cwd: source.cwd, title: source.title, modified: modified, bytes: bytes,
-        preview: preview)
+        id: url.path, cwd: source.cwd, title: source.title,
+        lastMessage: Transcript.lastMessageDate(in: fileno(stream), length: bytes),
+        bytes: bytes, preview: preview)
     }
     while true {
       let size = getline(&line, &capacity, stream)
@@ -295,13 +302,7 @@ struct Catalog {
         let cwd = row["cwd"] as? String, cwd.hasPrefix("/"),
         let message = row["message"] as? Object
       else { continue }
-      let content = message["content"]
-      let blocks =
-        (content as? String).map { [$0] }
-        ?? (content as? [Object] ?? []).compactMap {
-          $0["type"] as? String == "text" ? $0["text"] as? String : nil
-        }
-      for block in blocks where !block.isEmpty {
+      for block in Transcript.textBlocks(message) where !block.isEmpty {
         if source == nil { source = (cwd, String(block.prefix(160))) }
         if let clean = Chat.displayText(block) { return chat(clean) }
       }
@@ -311,14 +312,16 @@ struct Catalog {
     let fm = FileManager.default
     var files = [URL]()
     guard fm.fileExists(atPath: root.path) else { return ([], 0) }
-    for dir in try fm.contentsOfDirectory(
+    for entry in try fm.contentsOfDirectory(
       at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)
-    where dir.resolvingSymlinksInPath().path == dir.path
-      && (try? dir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
     {
+      let dir = entry.standardizedFileURL
+      guard dir.resolvingSymlinksInPath().path == dir.path,
+        (try? dir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+      else { continue }
       files += try fm.contentsOfDirectory(
-        at: dir, includingPropertiesForKeys: [.contentModificationDateKey]
-      ).filter { $0.pathExtension == "jsonl" }
+        at: dir, includingPropertiesForKeys: [.isRegularFileKey]
+      ).filter { $0.pathExtension == "jsonl" }.map(\.standardizedFileURL)
     }
     let rows = files.compactMap { url in
       autoreleasepool { preview(url) }

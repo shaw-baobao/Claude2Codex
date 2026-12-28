@@ -24,10 +24,11 @@ The automatic installer uses `/Applications` or, if that folder is not writable,
 ## Transfer conversations
 
 1. The app scans `~/.claude/projects/*/*.jsonl` regardless of age. English, Simplified Chinese, Traditional Chinese and Japanese are available at the bottom of the sidebar. This setting does not translate conversation contents.
-2. Browse by project, search preview titles, or use **Regular Chats** to exclude detected scheduled tasks. Identical task names or conversation titles collapse within a project. **Latest Only** uses source file modification time. Selecting a group includes collapsed results.
-3. Review all selections under **Selected**, including those hidden by a filter. Sort by **Size** or **Last Modified**. Choose **Continue** to preview destinations, storage requirements, scheduled tasks and unavailable folders. Previewing does not create projects or import chats.
-4. Finish active Claude Code sessions and try one non-sensitive conversation first. Select **Import into Codex** to start. Stopping finishes the current batch of up to ten. Leave the app open until it finishes.
-5. Open the corresponding project in Codex or search for an imported conversation. Reopen the desktop app if its sidebar has not refreshed. **Transfer History** shows batch results, opens backups, retries pending assignments and can archive newly imported threads. Archiving also hides later replies. Restore them in Codex. Archiving leaves projects and originals in place.
+2. Browse by project, search preview titles, or use **Regular Chats** to exclude detected scheduled tasks. Identical task names or conversation titles collapse within a project. Selecting a group includes collapsed results.
+3. Sort by **Size** or **Last Message**. Project dates, group dates and **Latest Only** use the last timestamped user or assistant text in each transcript. Tool output, API errors and file modification times are ignored. A dash means no valid time was found. Undated chats sort last by time.
+4. Review all selections under **Selected**. Choose **Continue** to preview destinations, scheduled tasks and unavailable folders. The info button shows backup details and available space. Choose **Cancel** to keep your selection without importing anything.
+5. Finish active Claude Code sessions and try one non-sensitive conversation first. Select **Import** to start. Stopping finishes the current batch of up to ten. Leave the app open until it finishes.
+6. Open the corresponding project in Codex or search for an imported conversation. Reopen the desktop app if its sidebar has not refreshed. **Transfer History** shows batch results, opens backups, retries pending assignments and can archive newly imported threads. Archiving also hides later replies. Restore them in Codex. Archiving leaves projects and originals in place.
 
 Use ⌘R to rescan, ⇧⌘H for history and ⌘Return to review the selection.
 

@@ -6,12 +6,12 @@ extension Bridge {
   func importedSourceKeys() throws -> Set<String> {
     let result = try call("externalAgentConfig/import/readHistories")
     guard let history = result["data"] as? [Object] else { throw Problem("error.history") }
-    let batches = Batch.base(home).path + "/"
+    let batches = Batch.base(home).standardizedFileURL.path + "/"
     var keys = Set<String>()
     for entry in history {
       guard let successes = entry["successes"] as? [Object] else { throw Problem("error.history") }
       for row in successes where row["itemType"] as? String == "SESSIONS" {
-        guard let path = row["source"] as? String, let id = row["target"] as? String,
+        guard let path = Self.importSource(row), let id = row["target"] as? String,
           UUID(uuidString: id) != nil
         else { continue }
         if path.hasPrefix(batches), path.contains("/.claude/projects/") {
@@ -49,14 +49,14 @@ extension Batch {
         folder.appendingPathComponent("\(index).jsonl"), to: copy,
         original: chat.cwd, replacement: record.cwd)
       copies.append(
-        Chat(id: copy.path, cwd: record.cwd, title: chat.title, modified: chat.modified))
-      originalPaths[copy.path] = chat.id
+        Chat(id: copy.path, cwd: record.cwd, title: chat.title, lastMessage: chat.lastMessage))
+      originalPaths[copy.standardizedFileURL.path] = chat.id
     }
     if copies.isEmpty { return [] }
     let api = try Bridge(home: home, sourceHome: source)
     return try api.migrate(copies).map { row in
       var resolved = row
-      if let path = row["source"] as? String, let original = originalPaths[path] {
+      if let path = Bridge.importSource(row), let original = originalPaths[path] {
         resolved["source"] = original
       }
       return resolved

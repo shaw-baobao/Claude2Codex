@@ -14,7 +14,7 @@ app="$stage/Claude2Codex.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-core=(Sources/{Bridge,ConversationList,Installation,Localization,Library,Projects,Recovery}.swift)
+core=(Sources/{Bridge,ConversationList,Installation,Localization,Library,Projects,Recovery,Transcript}.swift)
 swiftc -swift-version 5 -D INTEGRATION_TESTS "${core[@]}" Tests/*.swift -o "$stage/test"
 "$stage/test"
 for lang in Resources/*.lproj; do

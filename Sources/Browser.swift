@@ -39,15 +39,11 @@ struct ConversationBrowser: View {
   var body: some View {
     VStack(spacing: 0) {
       if model.scope == .all && model.query.isEmpty && !model.chats.isEmpty {
-        HStack(spacing: 18) {
-          TransferMark()
-          VStack(alignment: .leading, spacing: 5) {
-            Text(text("choose")).font(.title2.bold())
-            Text(text("choose.detail")).foregroundStyle(.secondary).fixedSize(
-              horizontal: false, vertical: true)
-          }
+        HStack(spacing: 14) {
+          TransferMark(size: 46)
+          Text(text("choose")).font(.title2.bold())
           Spacer(minLength: 0)
-        }.padding(.horizontal, 26).padding(.vertical, 16)
+        }.padding(.horizontal, 26).padding(.vertical, 12)
       }
       if model.excluded > 0 {
         Label(
@@ -78,7 +74,7 @@ struct ConversationBrowser: View {
         Text(text("conversation")).fontWeight(.medium)
         Spacer()
         sortButton(.size, text("size")).frame(width: 82, alignment: .trailing)
-        sortButton(.modified, text("modified")).frame(width: 138, alignment: .trailing)
+        sortButton(.lastMessage, text("lastMessage")).frame(width: 138, alignment: .trailing)
       }.font(.callout).foregroundStyle(.secondary)
         .padding(.leading, 26).padding(.trailing, 30).padding(.vertical, 6).background(
           .quaternary.opacity(0.3))
@@ -162,9 +158,14 @@ struct ConversationLine: View {
   func stats(_ rows: [Chat]) -> some View {
     HStack(spacing: 10) {
       Text(text.size(rows.bytes)).frame(width: 82, alignment: .trailing)
-      Text(text.date(rows[0].modified)).frame(width: 138, alignment: .trailing)
+      if let date = rows[0].lastMessage {
+        Text(text.date(date)).frame(width: 138, alignment: .trailing)
+      } else {
+        Text("—").frame(width: 138, alignment: .trailing)
+          .help(text("noTime")).accessibilityLabel(text("noTime"))
+      }
     }.font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-      .lineLimit(1).fixedSize().help(text("mtime"))
+      .lineLimit(1).fixedSize()
   }
   func arrow(_ open: Bool) -> some View {
     Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.bold())
@@ -234,8 +235,9 @@ struct ConversationLine: View {
           Spacer(minLength: 0)
         }.padding(.vertical, 8).contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityLabel(text(open ? "hide.group" : "show.group", label))
-      Button(text("latest")) { model.latest(group) }.controlSize(.small).fixedSize().help(
-        text("latest.detail"))
+      Button(text("latest")) { model.latest(group) }.controlSize(.small).fixedSize()
+        .disabled(first.lastMessage == nil)
+        .help(text(first.lastMessage == nil ? "noTime" : "latest.detail"))
       stats(group.chats)
     }.padding(.leading, 22)
   }
