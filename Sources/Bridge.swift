@@ -6,13 +6,6 @@ struct Problem: LocalizedError {
   init(_ text: String) { self.text = text }
   var errorDescription: String? { text }
 }
-struct Chat: Identifiable, Hashable {
-  let id: String
-  let cwd: String
-  let title: String
-  var item: Object { ["path": id, "cwd": cwd, "title": title] }
-}
-
 final class Bridge {
   let process = Process(), input = Pipe(), output = Pipe()
   var buffer = Data()
@@ -48,7 +41,7 @@ final class Bridge {
       let hello = try call(
         "initialize",
         [
-          "clientInfo": ["name": "Claude2Codex", "version": "0.1.0"],
+          "clientInfo": ["name": "Claude2Codex", "version": "0.3.0"],
           "capabilities": ["experimentalApi": true],
         ])
       guard let actual = hello["codexHome"] as? String,
@@ -218,9 +211,18 @@ struct Catalog {
       free(line)
       fclose(stream)
     }
+    let modified =
+      (try? url.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate) ?? .distantPast
+    var source: (cwd: String, title: String)?
+    func chat(_ preview: String?) -> Chat? {
+      guard let source else { return nil }
+      return Chat(
+        id: url.path, cwd: source.cwd, title: source.title, modified: modified, preview: preview)
+    }
     while true {
       let size = getline(&line, &capacity, stream)
-      guard size > 0, let line else { return nil }
+      guard size > 0, let line else { return chat(nil) }
       guard
         let row = try? JSONSerialization.jsonObject(
           with: Data(bytesNoCopy: line, count: size, deallocator: .none)) as? Object,
@@ -229,12 +231,15 @@ struct Catalog {
         let message = row["message"] as? Object
       else { continue }
       let content = message["content"]
-      let text =
-        content as? String ?? (content as? [Object])?.first(where: {
-          $0["type"] as? String == "text"
-        })?["text"] as? String
-      guard let text, !text.isEmpty else { continue }
-      return Chat(id: url.path, cwd: cwd, title: String(text.prefix(160)))
+      let blocks =
+        (content as? String).map { [$0] }
+        ?? (content as? [Object] ?? []).compactMap {
+          $0["type"] as? String == "text" ? $0["text"] as? String : nil
+        }
+      for block in blocks where !block.isEmpty {
+        if source == nil { source = (cwd, String(block.prefix(160))) }
+        if let clean = Chat.displayText(block) { return chat(clean) }
+      }
     }
   }
   func scan() throws -> ([Chat], Int) {
@@ -250,13 +255,9 @@ struct Catalog {
         at: dir, includingPropertiesForKeys: [.contentModificationDateKey]
       ).filter { $0.pathExtension == "jsonl" }
     }
-    func date(_ url: URL) -> Date {
-      (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
-        ?? .distantPast
-    }
-    let rows = files.sorted { date($0) > date($1) }.compactMap { url in
+    let rows = files.compactMap { url in
       autoreleasepool { preview(url) }
-    }
+    }.sorted(by: Chat.newestFirst)
     return (rows, files.count - rows.count)
   }
 }
