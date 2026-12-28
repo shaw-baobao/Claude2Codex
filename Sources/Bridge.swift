@@ -48,7 +48,7 @@ final class Bridge {
       let hello = try call(
         "initialize",
         [
-          "clientInfo": ["name": "Claude2Codex", "version": "0.4.0"],
+          "clientInfo": ["name": "Claude2Codex", "version": "0.4.1"],
           "capabilities": ["experimentalApi": true],
         ])
       guard let actual = hello["codexHome"] as? String,

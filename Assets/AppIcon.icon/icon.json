@@ -5,7 +5,7 @@
         "image-name": "Transfer.png",
         "name": "Transfer",
         "glass": false,
-        "position": { "scale": 0.94, "translation-in-points": [0,0] }
+        "position": { "scale": 0.89, "translation-in-points": [0,0] }
       }],
       "name":"Transfer",
       "specular": false,

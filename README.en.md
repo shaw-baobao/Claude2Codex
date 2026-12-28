@@ -1,6 +1,6 @@
 # Claude2Codex
 
-Move local Claude Code conversations into the Codex desktop app on macOS 14 or later. Version 0.4.0 is a preview. [简体中文](README.md)
+Move local Claude Code conversations into the Codex desktop app on macOS 14 or later. Version 0.4.1 is a preview. [简体中文](README.md)
 
 ## Using the app
 

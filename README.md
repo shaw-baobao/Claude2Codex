@@ -1,6 +1,6 @@
 # Claude2Codex
 
-在 Mac 上将本机 Claude Code 对话迁移到 Codex 桌面版。SwiftUI 应用，支持 macOS 14 及以上版本。预览版 0.4.0。
+在 Mac 上将本机 Claude Code 对话迁移到 Codex 桌面版。SwiftUI 应用，支持 macOS 14 及以上版本。预览版 0.4.1。
 
 [English](README.en.md)
 
