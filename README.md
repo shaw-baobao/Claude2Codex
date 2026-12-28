@@ -1,43 +1,68 @@
+<img src="docs/AppIcon.png" width="100" height="100" align="right" alt="Claude2Codex">
+
 # Claude2Codex
 
-把本机 Claude Code 的对话迁移到 Codex 桌面版。macOS 14 及以上版本，预览版 0.5.1。[English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
-## 安装
+Copy local Claude Code conversations to the **Codex desktop app**. Preview where each chat will go, reuse existing projects and keep the original files on your Mac.
 
-1. 将带有 Codex 本地服务的 ChatGPT.app 或 Codex.app 安装到「应用程序」。无需登录 Claude，无需单独安装命令行工具。
-2. 解压发行包，双击 Claude2Codex.app。首次在「应用程序」以外打开时，发行版会自动复制到 `/Applications` 并从那里启动。系统目录不可写时优先使用 `~/Applications`。下载的原件会保留。
-3. 再次打开相同的副本会转到安装版。更新旧版前需确认并先退出旧版。遇到同名的其他文件，应用会保留原件，允许从当前位置运行。
+**[Download Claude2Codex.dmg](https://github.com/shaw-baobao/Claude2Codex/releases/latest/download/Claude2Codex.dmg)** · [Release notes and SHA-256](https://github.com/shaw-baobao/Claude2Codex/releases/latest)
 
-当前预览版采用本地临时签名，尚未公证。其他 Mac 的安全设置可能会阻止首次打开。自动安装仅在系统允许应用启动之后生效。
+macOS 14 or later · Apple silicon and Intel · No Terminal required
 
-## 迁移
+## Install
 
-1. 应用会扫描 `~/.claude/projects/*/*.jsonl`，不限制日期。左下角可以切换简体中文、繁體中文、English 和日本語，保留会话原文。
-2. 按项目选择，或选「普通对话」排除识别出的定时任务。相同的定时任务或标题会折叠。勾选整组包含筛选结果中的折叠项。「仅选最新」按源文件修改时间选出组内最新的一条。
-3. 在「已选择」核对跨项目的选择。折叠和筛选不会清空选择。搜索只匹配预览标题。点「大小」或「修改时间」可以排序。
-4. 点击「继续」预览 Codex 目标项目、失效目录、文件总大小、可用空间、定时任务和隐藏选择。预览不会创建项目或导入对话。建议先结束正在写入的 Claude Code 会话，用一条不敏感的记录试迁。
-5. 点击「导入到 Codex」开始。每批最多 10 条。选择停止会完成当前批次，已导入的记录会保留。迁移期间请勿退出应用。
-6. 在 Codex 中打开对应项目或搜索对话。侧栏未刷新时可重新打开桌面版。「迁移记录」可查看批次统计、打开备份、重试归组或归档新建的会话。归档也会隐藏后续新增消息，可在 Codex 中恢复。归档不会删除项目或源文件。
+1. Make sure ChatGPT.app or Codex.app with the bundled Codex service is in Applications. You need your local Claude Code history. You can use it without signing in to Claude or installing a separate CLI.
+2. Quit any older copy of Claude2Codex. Open **Claude2Codex.dmg** and double-click **Claude2Codex** to install and launch it. You can also drag it to **Applications** and open it there.
+3. Eject the disk image once the installed app opens. Next time, launch Claude2Codex from Applications.
 
-⌘R 重新扫描，⇧⌘H 打开迁移记录，⌘Return 查看确认页。确认页上的「返回」可取消操作。
+> [!NOTE]
+> This preview is ad hoc signed and has not been notarized by Apple. macOS may block the first launch. Automatic installation starts once macOS allows the app to open.
 
-## 项目归属
+The automatic installer uses `/Applications` or, if that folder is not writable, `~/Applications`. It checks the installed copy and asks before updating an older version. Opening the same download again opens the installed app. If a different item occupies the same path, it stays intact and you can run the downloaded copy in place.
 
-- 按完整目录匹配 Codex 本地项目的主目录和附加目录。匹配到一个项目会复用它。多个项目共用目录时，需在确认页选择。没有匹配时，首条新对话导入成功后才创建项目。同名但路径不同的项目会分开，必要时在新名称后添加父目录。
-- `<项目>/.claude/worktrees/<名称>` 下的对话归入主项目，默认保留工作树目录。Claude 临时工作区的对话保持独立。每条对话分别导入，列表折叠不会合并内容。
-- 原工作目录不存在时，Codex 可能跳过对话。点「目录失效」可让已移除的工作树使用主目录，给已搬迁的项目选择新位置，或为失效的临时对话分别建立空目录。临时目录位于 `~/Library/Application Support/Claude2Codex/Temporary Workspaces`。只选择可信目录，继续会话时 Codex 会使用该位置。
-- 替代目录只用于缺失路径的导入副本。应用在隔离的临时来源中改写对应的顶层 `cwd`，保留原件和原始备份。临时副本在操作结束后清理。应用会读取 Codex 导入历史，按原始文件路径关联副本和原件以避免重复。此功能不恢复代码、仓库或分支。
+## Transfer conversations
 
-## 数据与限制
+1. The app scans `~/.claude/projects/*/*.jsonl` regardless of age. English, Simplified Chinese, Traditional Chinese and Japanese are available at the bottom of the sidebar. This setting does not translate conversation contents.
+2. Browse by project, search preview titles, or use **Regular Chats** to exclude detected scheduled tasks. Identical task names or conversation titles collapse within a project. **Latest Only** uses source file modification time. Selecting a group includes collapsed results.
+3. Review all selections under **Selected**, including those hidden by a filter. Sort by **Size** or **Last Modified**. Choose **Continue** to preview destinations, storage requirements, scheduled tasks and unavailable folders. Previewing does not create projects or import chats.
+4. Finish active Claude Code sessions and try one non-sensitive conversation first. Select **Import into Codex** to start. Stopping finishes the current batch of up to ten. Leave the app open until it finishes.
+5. Open the corresponding project in Codex or search for an imported conversation. Reopen the desktop app if its sidebar has not refreshed. **Transfer History** shows batch results, opens backups, retries pending assignments and can archive newly imported threads. Archiving also hides later replies. Restore them in Codex. Archiving leaves projects and originals in place.
 
-- 应用使用桌面版自带的 app-server。通过实验性 `externalAgentConfig/import` 仅导入 SESSIONS，通过 `project/list`、`project/create` 和 `thread/metadata/update` 维护项目归属。不会手工改写 Codex 数据库或侧栏配置。仅支持默认数据目录。应用本身不向外部服务器上传文件，Codex 服务及后续对话受其自身账户、联网与数据设置影响。
-- 明文备份位于 `~/Library/Application Support/Claude2Codex/Batches`，可能含敏感信息。导入和替代目录副本需要额外空间。备份从 0 开始编号，对应 `results.json` 数组下标。请勿编辑清单。移走批次目录会影响重试和归档。
-- 0.5 版起，`verified` 表示回读核对了会话 ID、工作目录和项目归属。`skipped` 表示已导入过或服务未返回新会话。`missingFolder` 表示原目录不可用。`projectPending` 可从「迁移记录」重试归组，无需再次导入。不会自动移动用户另行分配的对话。
-- `failed`、`unknown`、`pending`、`unverified` 请对照 Codex 导入历史检查。中断时可能已有部分导入尚未记录。`archived` 表示已归档。旧版报告可继续查看。
-- 扫描数量不代表导入成功数量。附件、图片、工具输出、分支、时间戳和标题可能变化。跳过嵌套子代理、符号链接和缺少可读用户文本或绝对工作目录的文件。桌面端协议变更可能影响兼容性。
+Use ⌘R to rescan, ⇧⌘H for history and ⌘Return to review the selection.
 
-## 开发
+## Project matching
 
-安装 Xcode 26 或更新版本后执行 `./build.sh` 构建开发版，开发版没有自动安装流程。`./build.sh --release` 生成启用自动安装的发行版和对应架构的 ZIP，位于 `.build/`。构建会检查四种语言，在隔离的 HOME 和 CODEX_HOME 中验证项目匹配、跨批迁移、工作树、临时对话、替代目录、去重、归档、回读和恢复，并在测试目录验证安装与升级。测试不会发送模型消息，也不验证真实桌面侧栏。
+- The full folder path identifies a local Codex project. Primary and secondary folders are eligible. Choose a project if multiple projects share the folder. If none matches, Claude2Codex creates a project only after a new conversation imports successfully. Separate folders with the same name stay separate. A parent folder suffix helps distinguish new names.
+- Conversations from `<project>/.claude/worktrees/<name>` join the parent project and keep their working directory by default. Temporary Claude chats stay unassigned. Each conversation remains a separate thread.
+- Codex can skip conversations whose working folders no longer exist. In the review window, use the missing-folder menu to pick the new location of a moved project, switch a removed worktree to its main folder or give each missing temporary chat a separate empty folder under `~/Library/Application Support/Claude2Codex/Temporary Workspaces`. Choose trusted folders. Codex will use them when resuming the chat.
+- Only opted-in chats with missing folders use a temporary copy with updated top-level `cwd` values. Originals and backups stay unchanged. The app cleans up temporary import copies after processing and checks Codex import history to recognize a restored original and its relocated copy. This does not restore files or Git branches.
 
-Claude2Codex 是独立工具。界面参考 [Apple 迁移助理](https://support.apple.com/en-us/102613)、[侧栏](https://developer.apple.com/design/human-interface-guidelines/sidebars) 和[工具栏](https://developer.apple.com/design/human-interface-guidelines/toolbars)。Claude 和 Codex 名称与标志用于标识数据来源及目标。
+## Data and compatibility
+
+The app prefers ChatGPT.app when both supported apps are installed, and targets `~/.codex`. It uses the desktop service’s experimental `externalAgentConfig/import` with sessions only, plus `project/list`, `project/create` and `thread/metadata/update` for project assignment. It does not edit the Codex database or sidebar preferences directly. Claude2Codex does not upload transcripts itself. Codex services follow their own account, connection and data settings.
+
+Each transfer stores **plaintext backups** and a `results.json` report in `~/Library/Application Support/Claude2Codex/Batches`. Backup numbers start at zero and match the array indexes in the report. Keep these files private and intact for retries and archiving. Leave extra space for the imported chats and any temporary copies.
+
+| Report status | What it means |
+| --- | --- |
+| `verified` | Since version 0.5, the app has checked the imported thread ID, working directory and project assignment. |
+| `skipped` | The service found a previous import or returned no new thread. |
+| `missingFolder` | Restore the original folder or choose a replacement. |
+| `projectPending` | Use **Retry Grouping** in **Transfer History**. This keeps the existing import and respects later manual assignments. |
+| `failed`, `unknown`, `pending`, `unverified` | Check the Codex import history before retrying. An interrupted batch may contain imports missing from the report. |
+| `archived` | The thread is archived. You can restore it in Codex. |
+
+Desktop service changes may affect compatibility. Titles, tools, attachments, timestamps and sidebar visibility can differ in Codex. Nested subagents, symbolic links and files without readable user text or an absolute working directory are skipped.
+
+## Development
+
+Build on a Mac with Xcode 26 or newer and a supported desktop app installed. Packaging also requires Python 3.11 or newer.
+
+- `./build.sh` runs the tests and creates a development app in `.build/` with automatic installation disabled.
+- `./build.sh --release` builds a universal app with automatic installation enabled, mounts and checks the disk image, then writes `.build/Claude2Codex.dmg` and its `.sha256` file.
+- In [GitHub Actions](https://github.com/shaw-baobao/Claude2Codex/actions/workflows/package.yml), choose **Run workflow** for a downloadable test DMG. To publish a release, increment both version fields in `Info.plist` and push a matching tag such as `v0.5.2`. The workflow checks the version and publishes the DMG and checksum to GitHub Releases.
+
+The tests check all four languages, use synthetic conversations in an isolated home and exercise installation and updates in temporary folders. GitHub runners use a pinned Codex service for tests only. The DMG does not include that service. Tests send no model messages and do not check the live desktop sidebar.
+
+Claude2Codex is an independent utility. Product names and marks identify the source and destination.

@@ -12,6 +12,12 @@ final class Bridge {
   var sequence = 0
   let home: URL
   static var desktopService: URL? {
+    #if INTEGRATION_TESTS
+      // Hosted runners supply a pinned test service without installing a desktop app.
+      if let path = ProcessInfo.processInfo.environment["CLAUDE2CODEX_TEST_SERVICE"] {
+        return URL(fileURLWithPath: path)
+      }
+    #endif
     let candidates = ["ChatGPT", "Codex"].flatMap { name in
       let base = "/Applications/\(name).app/Contents/Resources/"
       return [
@@ -46,10 +52,11 @@ final class Bridge {
     process.standardError = FileHandle.nullDevice
     try process.run()
     do {
+      let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
       let hello = try call(
         "initialize",
         [
-          "clientInfo": ["name": "Claude2Codex", "version": "0.5.1"],
+          "clientInfo": ["name": "Claude2Codex", "version": version ?? "0.0.0"],
           "capabilities": ["experimentalApi": true],
         ])
       guard let actual = hello["codexHome"] as? String,

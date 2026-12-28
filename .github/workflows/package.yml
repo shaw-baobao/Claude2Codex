@@ -1,0 +1,94 @@
+name: Package macOS DMG
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check release version
+        run: |
+          xcodebuild -version
+          version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected tag v$version to match Info.plist"
+            exit 1
+          fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Prepare Codex service for isolated integration tests
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 --max-time 240 -o codex.tar.gz \
+            https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-aarch64-apple-darwin.tar.gz
+          echo '831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a  codex.tar.gz' | shasum -a 256 -c -
+          tar -xzf codex.tar.gz codex-aarch64-apple-darwin
+          ./codex-aarch64-apple-darwin --version
+      - name: Test, build and verify the universal DMG
+        id: build
+        env:
+          CLAUDE2CODEX_TEST_SERVICE: ${{ runner.temp }}/codex-aarch64-apple-darwin
+        run: |
+          ./build.sh --release
+          cd .build
+          shasum -a 256 -c Claude2Codex.dmg.sha256
+          echo "sha256=$(cut -d ' ' -f 1 Claude2Codex.dmg.sha256)" >> "$GITHUB_OUTPUT"
+          cp Claude2Codex.dmg "$RUNNER_TEMP/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/Claude2Codex.dmg
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Claude2Codex.dmg
+      - name: Validate the downloaded image
+        env:
+          SHA256: ${{ needs.package.outputs.sha256 }}
+        run: |
+          echo "$SHA256  Claude2Codex.dmg" > Claude2Codex.dmg.sha256
+          sha256sum -c Claude2Codex.dmg.sha256
+      - name: Publish the DMG and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Claude2Codex.dmg Claude2Codex.dmg.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Claude2Codex $GITHUB_REF_NAME" \
+            --notes-file - <<'NOTES'
+          **macOS 14+ · Apple silicon and Intel**
+
+          Download **Claude2Codex.dmg**. Open the disk image and double-click Claude2Codex to install it, or drag it to Applications. Quit any older version first. No Terminal or separate CLI is required.
+
+          This preview is ad hoc signed and has not been notarized by Apple. macOS may block the first launch.
+
+          ---
+
+          **macOS 14 及以上 · 支持 Apple 芯片和 Intel**
+
+          下载并打开 **Claude2Codex.dmg**。双击 Claude2Codex 可自动安装，也可以将它拖到「应用程序」。如有旧版正在运行，请先退出。无需打开终端或另装命令行工具。
+
+          预览版采用临时签名，尚未通过 Apple 公证，macOS 可能会阻止首次打开。
+          NOTES
