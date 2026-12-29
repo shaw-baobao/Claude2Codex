@@ -66,4 +66,8 @@ Build on a Mac with Xcode 26 or newer and a supported desktop app installed. Pac
 
 The tests check all four languages, use synthetic conversations in an isolated home and exercise installation and updates in temporary folders. GitHub runners use a pinned Codex service for tests only. The DMG does not include that service. Tests send no model messages and do not check the live desktop sidebar.
 
+## License
+
+Claude2Codex is available under the [MIT License](LICENSE).
+
 Claude2Codex is an independent utility. Product names and marks identify the source and destination.

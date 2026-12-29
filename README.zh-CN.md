@@ -57,4 +57,8 @@ macOS 14 及以上 · 支持 Apple 芯片和 Intel · 无需打开终端
 
 构建会检查四种语言，在隔离目录中用模拟对话测试迁移，并在临时目录验证安装与升级。GitHub 构建机仅在测试时使用指定版本的 Codex 服务，安装包不包含该服务。测试不会发送模型消息，也不验证真实桌面侧栏。
 
+## 许可证
+
+Claude2Codex 采用 [MIT 许可证](LICENSE)。
+
 Claude2Codex 是独立工具。界面参考 [Apple 迁移助理](https://support.apple.com/en-us/102613)、[侧栏](https://developer.apple.com/design/human-interface-guidelines/sidebars) 和[工具栏](https://developer.apple.com/design/human-interface-guidelines/toolbars)。Claude 和 Codex 名称与标志用于标识数据来源及目标。
