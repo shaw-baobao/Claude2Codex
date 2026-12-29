@@ -10,6 +10,10 @@ Copy local Claude Code conversations to the **Codex desktop app**. Preview where
 
 macOS 14 or later · Apple silicon and Intel · No Terminal required
 
+## Why I built this
+
+Claude bans accounts a little too readily for my liking. When mine got banned, my Claude Code conversations were still on my Mac. I built Claude2Codex so I could pick up where I left off in Codex.
+
 ## Install
 
 1. Make sure ChatGPT.app or Codex.app with the bundled Codex service is in Applications. You need your local Claude Code history. You can use it without signing in to Claude or installing a separate CLI.

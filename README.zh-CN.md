@@ -10,6 +10,10 @@
 
 macOS 14 及以上 · 支持 Apple 芯片和 Intel · 无需打开终端
 
+## 为什么做这个工具
+
+Claude 动不动就封号，这回轮到了我。好在 Claude Code 的对话记录还在我的 Mac 上。我想把它们搬到 Codex 里接着聊，就写了 Claude2Codex。
+
 ## 安装
 
 1. 确认「应用程序」里已有自带 Codex 服务的 ChatGPT.app 或 Codex.app。只要本机还保留 Claude Code 的对话文件，就可以在不登录 Claude 的情况下迁移，无需另装命令行工具。
