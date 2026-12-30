@@ -104,7 +104,10 @@
 "error.result" = "导入结果不完整，请检查迁移记录后再试。";
 "error.source" = "来源文件已变化，请重新扫描后再导入。";
 "project.checking" = "正在查找 Codex 项目…";
-"project.new" = "新建项目";
+"project.new" = "新建项目…";
+"project.onImport" = "导入时新建项目";
+"project.name" = "项目名称";
+"project.duplicate" = "已有同名项目，请换一个名称。";
 "project.existing" = "已有项目";
 "project.none" = "不归入项目";
 "project.choose" = "选择项目…";

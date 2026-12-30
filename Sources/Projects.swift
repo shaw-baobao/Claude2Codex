@@ -69,7 +69,10 @@ struct ProjectPlan {
     return !FileManager.default.fileExists(atPath: cwd, isDirectory: &folder) || !folder.boolValue
   }
 
-  init(_ chats: [Chat], existing: [CodexProject], replacements: [Project: Replacement] = [:]) {
+  init(
+    _ chats: [Chat], existing: [CodexProject], replacements: [Project: Replacement] = [:],
+    preserving previous: [String: ProjectDestination] = [:]
+  ) {
     self.chats = chats
     self.existing = existing
     var options = [String: [CodexProject]]()
@@ -91,13 +94,23 @@ struct ProjectPlan {
       if case .folder(let path) = active[source] { return path }
       return source.root
     }
-    var names = Set(existing.map(\.name))
+    // A folder repair can change just one root. Reserve names for all unchanged
+    // roots before generating a default for any newly chosen folder.
+    let retained = previous.filter { roots.contains($0.key) && $0.value.id == nil }
+    var names = Set(existing.map(\.name)).union(retained.values.map(\.name))
     for root in Set(roots).sorted() {
       let matches = existing.filter { $0.roots.contains(root) }
       options[root] = matches
-      if matches.count > 1 { continue }  // Shared folders require an explicit choice.
+      if matches.count > 1 {
+        if let choice = previous[root], matches.contains(where: { $0.id == choice.id }) {
+          destinations[root] = choice
+        }
+        continue
+      }
       if let match = matches.first {
         destinations[root] = ProjectDestination(root: root, name: match.name, id: match.id)
+      } else if let prior = retained[root] {
+        destinations[root] = prior
       } else {
         let base = (root as NSString).lastPathComponent
         let parent = ((root as NSString).deletingLastPathComponent as NSString).lastPathComponent
@@ -122,6 +135,20 @@ struct ProjectPlan {
     selected[root] = ProjectDestination(root: root, name: match.name, id: match.id)
   }
 
+  func proposedName(_ draft: String, for root: String) -> String? {
+    let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let target = selected[root], target.id == nil, !name.isEmpty,
+      !existing.contains(where: { $0.name == name }),
+      !selected.contains(where: { $0.key != root && $0.value.name == name })
+    else { return nil }
+    return name
+  }
+
+  mutating func nameNewProject(_ draft: String, for root: String) {
+    guard let name = proposedName(draft, for: root) else { return }
+    selected[root] = ProjectDestination(root: root, name: name, id: nil)
+  }
+
   func root(for source: Project) -> String? {
     if case .folder(let path) = replacements[source] { return path }
     return source.root
@@ -134,13 +161,7 @@ struct ProjectPlan {
   mutating func replace(_ source: Project, with choice: Replacement?) {
     var next = replacements
     next[source] = choice
-    var revised = Self(chats, existing: existing, replacements: next)
-    for (root, previous) in selected {
-      if let option = revised.choices[root]?.first(where: { $0.id == previous.id }) {
-        revised.choose(option, for: root)
-      }
-    }
-    self = revised
+    self = Self(chats, existing: existing, replacements: next, preserving: selected)
   }
 
   // A fallback is opt-in. Never change the cwd of a conversation with a live folder.

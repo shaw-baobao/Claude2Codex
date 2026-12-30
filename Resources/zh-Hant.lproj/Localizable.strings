@@ -104,7 +104,10 @@
 "error.result" = "匯入結果不完整，請檢查移轉記錄後再試一次。";
 "error.source" = "來源檔案已變更，請重新掃描後再匯入。";
 "project.checking" = "正在尋找 Codex 專案…";
-"project.new" = "新增專案";
+"project.new" = "新增專案…";
+"project.onImport" = "匯入時新增專案";
+"project.name" = "專案名稱";
+"project.duplicate" = "已有同名專案，請換一個名稱。";
 "project.existing" = "現有專案";
 "project.none" = "不加入專案";
 "project.choose" = "選擇專案…";

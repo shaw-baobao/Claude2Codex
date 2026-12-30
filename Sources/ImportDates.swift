@@ -218,8 +218,8 @@ private struct ImportDates {
     var db: OpaquePointer?
     defer { sqlite3_close(db) }
     let file = home.appendingPathComponent("state_5.sqlite").path
-    // SQLite's NOFOLLOW also rejects the system /var → /private/var alias.
-    let physical = file.hasPrefix("/var/") ? "/private" + file : file
+    // SQLite's NOFOLLOW also rejects the macOS /var and /tmp aliases.
+    let physical = file.hasPrefix("/var/") || file.hasPrefix("/tmp/") ? "/private" + file : file
     var info = stat()
     guard lstat(physical, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
       info.st_nlink == 1, info.st_uid == geteuid(),

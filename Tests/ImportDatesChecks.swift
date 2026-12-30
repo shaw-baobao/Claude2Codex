@@ -4,8 +4,15 @@ import SQLite3
 // Give each thread the opposite creation and last-message order. Exercise both
 // list implementations in a new service, not just the transfer report.
 func checkImportDates() throws {
+  try checkImportDates(under: FileManager.default.temporaryDirectory)
+  try checkImportDates(under: URL(fileURLWithPath: "/private/tmp", isDirectory: true))
+}
+
+private func checkImportDates(under base: URL) throws {
   let fm = FileManager.default
-  let home = fm.temporaryDirectory.appendingPathComponent("date-tests-\(UUID())")
+  let home = base.appendingPathComponent("date-tests-\(UUID())")
+  try fm.createDirectory(
+    at: home, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
   defer { try? fm.removeItem(at: home) }
   let cwd = home.appendingPathComponent("demo")
   let codex = home.appendingPathComponent(".codex")
@@ -63,7 +70,12 @@ func checkImportDates() throws {
   // without a user turn. This tests index repair without sending a prompt.
   batch.records[0].datesRestored = nil
   try batch.save()
-  var history = try Batch(folder: batch.folder)
+  // Reopen through the directory listing, just like Transfer History. On macOS
+  // this can return /private/tmp even if the original URL used /tmp.
+  let folders = try fm.contentsOfDirectory(
+    at: Batch.base(home), includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)
+  precondition(folders.count == 1)
+  var history = try Batch(folder: folders[0])
   for id in ids.prefix(2) {
     _ = try api.call(
       "thread/resume",
@@ -119,6 +131,6 @@ func checkImportDates() throws {
     .contentModificationDate
   precondition(safe == 1 && kept == replied && sameDate == when)
   print(
-    "PASS: original dates in both lists, first open, lock, retry, later turn and mismatched history"
+    "PASS: original dates in both lists, first open, lock, retry, later turn and mismatched history (\(base.lastPathComponent))"
   )
 }

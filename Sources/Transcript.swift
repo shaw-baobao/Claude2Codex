@@ -30,7 +30,7 @@ enum Transcript {
 
   // Read both ends of the immutable batch copy using the same rules as the preview.
   static func dates(in backup: URL) -> ClosedRange<Date>? {
-    guard backup.resolvingSymlinksInPath().path == backup.path,
+    guard Bridge.sameDirectory(backup.resolvingSymlinksInPath().path, backup.path),
       let stream = fopen(backup.path, "r")
     else { return nil }
     var line: UnsafeMutablePointer<CChar>?

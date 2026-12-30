@@ -104,7 +104,10 @@
 "error.result" = "読み込み結果が不完全です。再試行前に移行履歴を確認してください。";
 "error.source" = "元のファイルが変更されました。再スキャンしてください。";
 "project.checking" = "Codex のプロジェクトを確認中…";
-"project.new" = "新規作成";
+"project.new" = "新規作成…";
+"project.onImport" = "読み込み時にプロジェクトを作成";
+"project.name" = "プロジェクト名";
+"project.duplicate" = "この名前はすでに使用されています。";
 "project.existing" = "既存のプロジェクト";
 "project.none" = "プロジェクトなし";
 "project.choose" = "プロジェクトを選択…";

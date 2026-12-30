@@ -50,6 +50,7 @@ struct TransferSheet: View {
   @State private var showFolderPicker = false
   @State private var invalidFolder = false
   @State private var showingDetails = false
+  @State private var editingProject: Project?
 
   private var singleProject: Bool { plan.sections.count == 1 }
 
@@ -68,7 +69,9 @@ struct TransferSheet: View {
   }
 
   private func start() {
-    guard job == nil, !plan.insufficient, let projects, projects.ready else { return }
+    guard job == nil, editingProject == nil, !plan.insufficient, let projects, projects.ready else {
+      return
+    }
     let data = plan
     let target = home
     let strings = text
@@ -91,7 +94,9 @@ struct TransferSheet: View {
       if let result { complete(result) } else if job != nil { running } else { confirmation }
     }.padding(24).frame(width: singleProject ? 484 : 568)
       .task(id: reload) { await previewProjects() }
-      .interactiveDismissDisabled(job != nil || result != nil || showingDetails)
+      .interactiveDismissDisabled(
+        job != nil || result != nil || showingDetails || editingProject != nil
+      )
       .alert(text("open.error"), isPresented: $openError) { Button(text("ok")) {} }
       .alert(text("folder.invalid"), isPresented: $invalidFolder) { Button(text("ok")) {} }
       .fileImporter(isPresented: $showFolderPicker, allowedContentTypes: [.folder]) { result in
@@ -175,9 +180,14 @@ struct TransferSheet: View {
           }
         }.fixedSize()
       } else if missing < section.chats.count || replaced {
-        let creating = root != nil && destination?.id == nil
-        Text(text(root == nil ? "project.none" : creating ? "project.new" : "project.existing"))
-          .font(.callout).foregroundStyle(creating ? Color.accentColor : .secondary).fixedSize()
+        if let destination, destination.id == nil {
+          NewProjectButton(
+            destination: destination, source: section.id, text: text, plan: $projects,
+            editing: $editingProject)
+        } else {
+          Text(text(root == nil ? "project.none" : "project.existing"))
+            .font(.callout).foregroundStyle(.secondary).fixedSize()
+        }
       }
       if !singleProject {
         VStack(alignment: .trailing, spacing: 2) {
@@ -281,9 +291,9 @@ struct TransferSheet: View {
       Spacer()
       Button(text("cancel"), role: .cancel) {
         if showingDetails { showingDetails = false } else { dismiss() }
-      }.keyboardShortcut(.cancelAction)
+      }.keyboardShortcut(.cancelAction).disabled(editingProject != nil)
       Button(text("start")) { start() }.buttonStyle(.borderedProminent)
-        .disabled(plan.insufficient || projects?.ready != true)
+        .disabled(editingProject != nil || plan.insufficient || projects?.ready != true)
     }.controlSize(.large).padding(.top, 4)
   }
   @ViewBuilder var running: some View {
@@ -355,5 +365,60 @@ struct TransferSheet: View {
       }
       Button(text("done")) { dismiss() }.keyboardShortcut(.defaultAction)
     }.controlSize(.large)
+  }
+}
+
+// Keep edits local until Done. Creating a project remains part of a successful import.
+private struct NewProjectButton: View {
+  let destination: ProjectDestination
+  let source: Project
+  let text: L10n
+  @Binding var plan: ProjectPlan?
+  @Binding var editing: Project?
+  @State private var draft = ""
+  @FocusState private var focused: Bool
+
+  private var isPresented: Binding<Bool> {
+    Binding(
+      get: { editing == source },
+      set: { if !$0 && editing == source { editing = nil } })
+  }
+
+  private var name: String? { plan?.proposedName(draft, for: destination.root) }
+
+  private func save() {
+    guard let name, editing == source else { return }
+    plan?.nameNewProject(name, for: destination.root)
+    editing = nil
+  }
+
+  var body: some View {
+    Button(text("project.new")) {
+      draft = destination.name
+      editing = source
+    }
+    .buttonStyle(.bordered).controlSize(.small).fixedSize()
+    .popover(isPresented: isPresented) {
+      VStack(alignment: .leading, spacing: 12) {
+        Text(text("project.onImport")).font(.headline)
+        VStack(alignment: .leading, spacing: 6) {
+          TextField(text("project.name"), text: $draft)
+            .textFieldStyle(.roundedBorder).focused($focused).onSubmit(save)
+          if name == nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text(text("project.duplicate")).foregroundStyle(.red).font(.caption)
+          }
+          Label(text.detail(.folder(destination.root)), systemImage: "folder")
+            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).font(.caption)
+            .help(destination.root)
+        }
+        HStack {
+          Spacer()
+          Button(text("cancel"), role: .cancel) { editing = nil }.keyboardShortcut(.cancelAction)
+          Button(text("done"), action: save).keyboardShortcut(.defaultAction).disabled(name == nil)
+        }
+      }
+      .frame(width: 294).padding(16).controlSize(.regular)
+      .onAppear { focused = true }
+    }
   }
 }

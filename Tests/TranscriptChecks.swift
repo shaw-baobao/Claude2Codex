@@ -84,8 +84,25 @@ func checkTranscriptTimes(_ home: URL) throws {
 
 // The Codex service and Foundation use different spellings for macOS temporary directories.
 func checkSourcePaths(sample: Chat) throws {
+  for base in ["/var", "/tmp"] {
+    precondition(Bridge.sameDirectory(base, "/private" + base))
+    precondition(Bridge.sameDirectory("/private" + base + "/project", base + "/project"))
+    precondition(!Bridge.sameDirectory(base + "/project", "/private" + base + "/other"))
+    precondition(!Bridge.sameDirectory(base + "2/project", "/private" + base + "2/project"))
+    let removed = base + "/\(UUID().uuidString)/.claude/projects/sample/chat.jsonl"
+    precondition(Bridge.importSource(["source": "/private" + removed]) == removed)
+  }
+  precondition(!Bridge.sameDirectory("/Users/test", "/private/Users/test"))
+  try checkSourcePaths(sample: sample, under: FileManager.default.temporaryDirectory)
+  try checkSourcePaths(sample: sample, under: URL(fileURLWithPath: "/tmp", isDirectory: true))
+  print("PASS: macOS path aliases, symlink exclusion, verified imports and repeat results")
+}
+
+private func checkSourcePaths(sample: Chat, under base: URL) throws {
   let fm = FileManager.default
-  let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let home = base.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(
+    at: home, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
   defer { try? fm.removeItem(at: home) }
   let catalog = Catalog(home: home)
   let directory = catalog.root.appendingPathComponent("sample")
@@ -110,5 +127,4 @@ func checkSourcePaths(sample: Chat) throws {
   var second = try Batch(home: home)
   try second.run(chats, api, plan: try ProjectPlan.load(chats, home: home)) { _ in }
   precondition(Summary(second.records).allSkipped && !Summary(first.records).allSkipped)
-  print("PASS: macOS path aliases, symlink exclusion, verified imports and repeat results")
 }

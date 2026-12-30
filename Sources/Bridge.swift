@@ -52,7 +52,8 @@ final class Bridge {
     process.standardError = FileHandle.nullDevice
     try process.run()
     do {
-      let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+      let version =
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
       let hello = try call(
         "initialize",
         [
@@ -121,18 +122,24 @@ final class Bridge {
       }
     }
   }
-  // Codex may report /private/var for a file that Foundation lists under /var.
-  // Use the same path spelling for results and history, without following symlinks.
+  // Foundation only shortens these macOS paths while a file exists. Codex can
+  // still report the full path in its history after a recovery copy is gone.
+  // Keep this lexical so we never equate arbitrary symlinks during verification.
+  private static func localPath(_ path: String) -> String {
+    if path.hasPrefix("/private/var/") || path.hasPrefix("/private/tmp/")
+      || path == "/private/var" || path == "/private/tmp"
+    {
+      return String(path.dropFirst("/private".count))
+    }
+    return path
+  }
   static func importSource(_ row: Object) -> String? {
     guard let path = row["source"] as? String, path.hasPrefix("/") else { return nil }
-    return URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL.path
+    return localPath(URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL.path)
   }
-  // The desktop service also canonicalizes working directories under /var.
   static func sameDirectory(_ value: Any?, _ expected: String) -> Bool {
     guard let path = value as? String else { return false }
-    return path == expected
-      || (expected.hasPrefix("/var/") && path == "/private" + expected)
-      || (path.hasPrefix("/var/") && expected == "/private" + path)
+    return path == expected || localPath(path) == localPath(expected)
   }
   func migrate(_ chats: [Chat]) throws -> [Object] {
     let entry: Object = [

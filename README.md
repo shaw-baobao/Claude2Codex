@@ -44,7 +44,9 @@ For an earlier transfer, choose **Transfer History → Restore Dates**. This can
 
 ## Project matching
 
-- The full folder path identifies a local Codex project. Primary and secondary folders are eligible. Choose a project if multiple projects share the folder. If none matches, Claude2Codex creates a project only after a new conversation imports successfully. Separate folders with the same name stay separate. A parent folder suffix helps distinguish new names.
+When a folder has no matching project, choose **New Project…** in the review window to edit the suggested name. **Done** updates the preview. **Import** creates the project when the first chat succeeds. You can keep the suggested name and go straight to **Import**.
+
+- The full folder path identifies a local Codex project. Primary and secondary folders are eligible. Choose a project if multiple projects share the folder. Separate folders with the same name stay separate. A parent folder suffix helps distinguish new names.
 - Conversations from `<project>/.claude/worktrees/<name>` join the parent project and keep their working directory by default. Temporary Claude chats stay unassigned. Each conversation remains a separate thread.
 - Codex can skip conversations whose working folders no longer exist. In the review window, use the missing-folder menu to pick the new location of a moved project, switch a removed worktree to its main folder or give each missing temporary chat a separate empty folder under `~/Library/Application Support/Claude2Codex/Temporary Workspaces`. Choose trusted folders. Codex will use them when resuming the chat.
 - Only opted-in chats with missing folders use a temporary copy with updated top-level `cwd` values. Originals and backups stay unchanged. The app cleans up temporary import copies after processing and checks Codex import history to recognize a restored original and its relocated copy. This does not restore files or Git branches.

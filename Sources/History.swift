@@ -69,39 +69,50 @@ struct HistorySheet: View {
       await load()
     }
   }
+
+  private func historyRow(_ item: HistoryEntry) -> some View {
+    HStack(spacing: 10) {
+      VStack(alignment: .leading, spacing: 5) {
+        Text(text.date(item.date)).fontWeight(.medium)
+        if let result = item.summary {
+          Text(
+            text(
+              "history.counts", text.number(result.verified), text.number(result.skipped),
+              text.number(result.uncertain), text.number(result.archived))
+          )
+          .font(.caption).foregroundStyle(.secondary)
+        } else {
+          Text(text("missing.report")).foregroundStyle(.orange).font(.callout)
+        }
+      }.accessibilityElement(children: .combine)
+      Spacer()
+      if let count = item.summary?.pendingProjects, count > 0 {
+        Button(text("project.retry")) { chosen = (item, .retry) }
+      }
+      if let count = item.summary?.verified, count > 0 {
+        Button(text("dates.restore")) { chosen = (item, .dates) }
+      }
+      Button(text("backup")) {
+        if !NSWorkspace.shared.open(item.id) { message = text("open.error") }
+      }.help(text("backup.help"))
+      Button(text("archive")) {
+        chosen = (item, .archive)
+      }.disabled(!item.canArchive)
+    }.padding(.vertical, 10)
+      .accessibilityElement(children: .contain)
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Label(text("history"), systemImage: "clock.arrow.circlepath").font(.title2.bold())
-      List(items) { item in
-        HStack(spacing: 10) {
-          VStack(alignment: .leading, spacing: 5) {
-            Text(text.date(item.date)).fontWeight(.medium)
-            if let result = item.summary {
-              Text(
-                text(
-                  "history.counts", text.number(result.verified), text.number(result.skipped),
-                  text.number(result.uncertain), text.number(result.archived))
-              )
-              .font(.caption).foregroundStyle(.secondary)
-            } else {
-              Text(text("missing.report")).foregroundStyle(.orange).font(.callout)
-            }
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          ForEach(items) { item in
+            if item.id != items.first?.id { Divider() }
+            historyRow(item)
           }
-          Spacer()
-          if let count = item.summary?.pendingProjects, count > 0 {
-            Button(text("project.retry")) { chosen = (item, .retry) }
-          }
-          if let count = item.summary?.verified, count > 0 {
-            Button(text("dates.restore")) { chosen = (item, .dates) }
-          }
-          Button(text("backup")) {
-            if !NSWorkspace.shared.open(item.id) { message = text("open.error") }
-          }.help(text("backup.help"))
-          Button(text("archive")) {
-            chosen = (item, .archive)
-          }.disabled(!item.canArchive)
-        }.padding(.vertical, 7)
-      }.listStyle(.inset).clipShape(.rect(cornerRadius: 12)).disabled(busy)
+        }.padding(.horizontal, 16)
+      }.disabled(busy)
         .overlay {
           if busy {
             ProgressView()
@@ -128,7 +139,8 @@ struct HistorySheet: View {
         switch selection.action {
         case .archive: Text(text("archive.note"))
         case .retry:
-          Text(text("project.retry.note", text.number(selection.item.summary?.pendingProjects ?? 0)))
+          Text(
+            text("project.retry.note", text.number(selection.item.summary?.pendingProjects ?? 0)))
         case .dates: Text(text("dates.note"))
         }
       }

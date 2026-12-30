@@ -104,7 +104,10 @@
 "error.result" = "Incomplete import results. Check transfer history before retrying.";
 "error.source" = "A source file changed. Scan again before importing.";
 "project.checking" = "Checking Codex projects…";
-"project.new" = "New project";
+"project.new" = "New Project…";
+"project.onImport" = "Create on Import";
+"project.name" = "Project name";
+"project.duplicate" = "Choose a different name. This name is in use.";
 "project.existing" = "Existing project";
 "project.none" = "No project";
 "project.choose" = "Choose project…";

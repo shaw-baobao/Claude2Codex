@@ -53,12 +53,23 @@ let mainRoot = home.appendingPathComponent("project-0").path
 let otherRoot = home.appendingPathComponent("another/project-0").path
 let newRoot = home.appendingPathComponent("project-1").path
 let mainProject = try api.createProject(root: mainRoot, name: "project-0")
-let plan = try ProjectPlan.load(chats, home: home)
+var plan = try ProjectPlan.load(chats, home: home)
 precondition(plan.ready && plan.selected.count == 3 && plan.missing.isEmpty)
 precondition(plan.selected[mainRoot]?.id == mainProject.id)
 precondition(
   plan.selected[otherRoot]?.id == nil && plan.selected[otherRoot]?.name != mainProject.name)
 precondition(plan.selected[newRoot]?.name == "project-1")
+let originalPlan = plan.selected
+plan.nameNewProject("Renamed", for: mainRoot)
+plan.nameNewProject("   \n  ", for: newRoot)
+plan.nameNewProject(mainProject.name, for: newRoot)
+plan.nameNewProject(originalPlan[otherRoot]!.name, for: newRoot)
+precondition(plan.selected == originalPlan)
+let enteredName = "Studio · 视频"
+plan.nameNewProject("  \(enteredName)  ", for: newRoot)
+precondition(plan.selected[newRoot]?.name == enteredName && plan.selected[newRoot]?.id == nil)
+let cancelled = try ProjectPlan.load(chats, home: home)
+precondition(cancelled.selected == originalPlan)
 let beforeImport = try api.projects()
 precondition(beforeImport.count == 1)
 let shared = try CodexProject([
@@ -68,6 +79,18 @@ var ambiguous = ProjectPlan(chats, existing: [shared, mainProject])
 precondition(!ambiguous.ready && ambiguous.selected[mainRoot] == nil)
 ambiguous.choose(shared, for: mainRoot)
 precondition(ambiguous.ready && ambiguous.selected[mainRoot]?.id == shared.id)
+let missingChild = Chat(
+  id: "gone", cwd: newRoot + "/.claude/worktrees/gone", title: "Gone", lastMessage: nil)
+var repairing = ProjectPlan(chats + [missingChild], existing: [shared, mainProject])
+repairing.choose(shared, for: mainRoot)
+repairing.nameNewProject(enteredName, for: newRoot)
+repairing.replace(missingChild.project, with: .folder(newRoot))
+precondition(repairing.ready && repairing.missingCount == 0 && repairing.usesCopy(missingChild))
+precondition(repairing.selected[mainRoot]?.id == shared.id)
+precondition(repairing.selected[newRoot]?.name == enteredName)
+repairing.replace(missingChild.project, with: nil)
+precondition(repairing.missingCount == 1 && repairing.selected[newRoot]?.name == enteredName)
+print("PASS: draft names, cancellation, collisions, folder recovery and shared roots")
 let secondary = ProjectPlan(chats.filter { $0.cwd == mainRoot }, existing: [shared])
 precondition(secondary.selected[mainRoot]?.id == shared.id)
 let missing = home.appendingPathComponent("gone").path
@@ -84,6 +107,9 @@ let checkAPI = try Bridge(home: home)
 let savedProjects = try checkAPI.projects(pageSize: 1)
 precondition(savedProjects.count == 3 && Set(savedProjects.map(\.name)).count == 3)
 precondition(savedProjects.first(where: { $0.roots.contains(mainRoot) })?.id == mainProject.id)
+precondition(savedProjects.filter { $0.roots.contains(newRoot) }.map(\.name) == [enteredName])
+precondition(
+  batch.records.filter { $0.cwd == newRoot }.allSatisfy { $0.destination?.name == enteredName })
 let byRoot = Dictionary(uniqueKeysWithValues: savedProjects.map { ($0.roots[0], $0.id) })
 precondition(byRoot[otherRoot] != nil && byRoot[otherRoot] != mainProject.id)
 for (i, r) in batch.records.enumerated() {
@@ -309,7 +335,8 @@ print(
 
 var partial = try Batch(home: home)
 var processed = 0
-try partial.run(chats, api, plan: plan, shouldStop: { processed >= 10 }) { processed = $0 }
+try partial.run(
+  chats, api, plan: plan, shouldStop: { processed >= 10 }, progress: { processed = $0 })
 precondition(processed == 10 && partial.records.count == 10)
 precondition(Summary(partial.records, requested: chats.count).remaining == 2)
 print("PASS: stop at the next batch boundary")
@@ -395,5 +422,32 @@ precondition(Summary(restoredOriginal.records).skipped == 1)
 print(
   "PASS: opted-in folder recovery, original/backup integrity and deduplication after restoring folders"
 )
+
+// Stop after a real batch. Re-opening the review must reuse the exact project
+// and its user-entered name, even when the starting folder has a different name.
+let resumeRoot = home.appendingPathComponent("resume-source").path
+try fm.createDirectory(atPath: resumeRoot, withIntermediateDirectories: true)
+let fresh = try (0..<12).map { _ in try mockConversation(resumeRoot) }
+var startPlan = try ProjectPlan.load(fresh, home: home)
+let resumeName = "Resumed project"
+startPlan.nameNewProject(resumeName, for: resumeRoot)
+var firstPart = try Batch(home: home)
+var doneCount = 0
+try firstPart.run(
+  fresh, api, plan: startPlan, shouldStop: { doneCount >= 10 }, progress: { doneCount = $0 })
+precondition(doneCount == 10 && Summary(firstPart.records).verified == 10)
+let nextPlan = try ProjectPlan.load(fresh, home: home)
+let assigned = nextPlan.selected[resumeRoot]!
+precondition(assigned.id != nil && assigned.name == resumeName)
+var secondPart = try Batch(home: home)
+try secondPart.run(fresh, api, plan: nextPlan) { _ in }
+let resumed = Summary(secondPart.records)
+precondition(resumed.verified == 2 && resumed.skipped == 10 && resumed.pendingDates == 0)
+let inProject = try checkAPI.call(
+  "thread/list", ["projectId": assigned.id!, "sourceKinds": ["vscode"]])
+precondition((inProject["data"] as? [Object])?.count == fresh.count)
+let matching = try checkAPI.projects().filter { $0.roots.contains(resumeRoot) }
+precondition(matching.count == 1 && matching.first?.name == resumeName)
+print("PASS: stop and resume a named project without duplicate threads or projects")
 
 try checkImportDates()
