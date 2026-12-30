@@ -8,9 +8,9 @@ enum Transcript {
     }
   }
 
-  private static func messageDate(_ bytes: [UInt8]) -> Date? {
+  private static func messageDate(_ bytes: Data) -> Date? {
     guard !bytes.isEmpty,
-      let row = try? JSONSerialization.jsonObject(with: Data(bytes.reversed())) as? Object,
+      let row = try? JSONSerialization.jsonObject(with: bytes) as? Object,
       let role = row["type"] as? String, role == "assistant" || role == "user",
       row["isMeta"] as? Bool != true, row["isCompactSummary"] as? Bool != true,
       row["isApiErrorMessage"] as? Bool != true,
@@ -28,6 +28,30 @@ enum Transcript {
     return try? format.parse(stamp)
   }
 
+  // Read both ends of the immutable batch copy using the same rules as the preview.
+  static func dates(in backup: URL) -> ClosedRange<Date>? {
+    guard backup.resolvingSymlinksInPath().path == backup.path,
+      let stream = fopen(backup.path, "r")
+    else { return nil }
+    var line: UnsafeMutablePointer<CChar>?
+    var capacity = 0
+    defer {
+      free(line)
+      fclose(stream)
+    }
+    var info = stat()
+    guard fstat(fileno(stream), &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+      let last = lastMessageDate(in: fileno(stream), length: info.st_size)
+    else { return nil }
+    while true {
+      let size = getline(&line, &capacity, stream)
+      guard size > 0, let line else { return nil }
+      if let first = messageDate(Data(bytesNoCopy: line, count: size, deallocator: .none)) {
+        return first <= last ? first...last : nil
+      }
+    }
+  }
+
   // Claude appends bookkeeping records on exit, even to old sessions. Walk complete
   // JSONL lines backwards on the same descriptor without rereading the full history.
   static func lastMessageDate(in file: Int32, length: Int64) -> Date? {
@@ -41,13 +65,13 @@ enum Transcript {
       guard actual == count else { return nil }
       for byte in buffer.prefix(count).reversed() {
         if byte == 0x0A {
-          if let date = messageDate(reversedLine) { return date }
+          if let date = messageDate(Data(reversedLine.reversed())) { return date }
           reversedLine.removeAll(keepingCapacity: true)
         } else {
           reversedLine.append(byte)
         }
       }
     }
-    return messageDate(reversedLine)
+    return messageDate(Data(reversedLine.reversed()))
   }
 }

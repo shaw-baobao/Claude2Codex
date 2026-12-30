@@ -53,11 +53,15 @@ func checkTranscriptTimes(_ home: URL) throws {
     tail: "\r\n\n{\"type\":\"user\"")
   let expected = try Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     .parse("2026-12-25T12:52:07.123Z")
+  let range = Transcript.dates(in: URL(fileURLWithPath: latest.id))
+  precondition(range?.upperBound == expected)
   precondition(abs(latest.lastMessage!.timeIntervalSince(expected)) < 0.001)
 
   let older = try preview("old", [first], modified: Date())
   let unknown = try preview("unknown", [entry("user", "", "A repeated prompt")], modified: Date())
   let userDate = try Date.ISO8601FormatStyle().parse("2026-12-25T10:09:40Z")
+  precondition(range?.lowerBound == userDate)
+  precondition(Transcript.dates(in: URL(fileURLWithPath: unknown.id)) == nil)
   precondition(older.lastMessage == userDate && unknown.lastMessage == nil)
   let chats = [older, unknown, latest]
   let group = ChatGroup.groups(chats)[0]
@@ -100,7 +104,8 @@ func checkSourcePaths(sample: Chat) throws {
   var first = try Batch(home: home)
   try first.run(chats, api, plan: plan) { _ in }
   precondition(first.records.first?.status == "verified")
-  let history = try api.importedSourceKeys()
+  precondition(first.records.first?.datesRestored == true)
+  let history = try api.importedSessions().keys
   precondition(history.contains(sourceKey(chats[0].id)))
   var second = try Batch(home: home)
   try second.run(chats, api, plan: try ProjectPlan.load(chats, home: home)) { _ in }

@@ -3,25 +3,24 @@ import Foundation
 extension Bridge {
   // Codex deduplicates by source file path. A relocated copy and a restored original
   // have different paths, so recognize both using the original path's stable key.
-  func importedSourceKeys() throws -> Set<String> {
+  func importedSessions() throws -> [String: Set<String>] {
     let result = try call("externalAgentConfig/import/readHistories")
     guard let history = result["data"] as? [Object] else { throw Problem("error.history") }
     let batches = Batch.base(home).standardizedFileURL.path + "/"
-    var keys = Set<String>()
+    var imports = [String: Set<String>]()
     for entry in history {
       guard let successes = entry["successes"] as? [Object] else { throw Problem("error.history") }
       for row in successes where row["itemType"] as? String == "SESSIONS" {
         guard let path = Self.importSource(row), let id = row["target"] as? String,
           UUID(uuidString: id) != nil
         else { continue }
-        if path.hasPrefix(batches), path.contains("/.claude/projects/") {
-          keys.insert(URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent)
-        } else {
-          keys.insert(sourceKey(path))
-        }
+        let key = path.hasPrefix(batches) && path.contains("/.claude/projects/")
+          ? URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent
+          : sourceKey(path)
+        imports[key, default: []].insert(id)
       }
     }
-    return keys
+    return imports
   }
 }
 

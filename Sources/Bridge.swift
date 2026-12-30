@@ -127,6 +127,13 @@ final class Bridge {
     guard let path = row["source"] as? String, path.hasPrefix("/") else { return nil }
     return URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL.path
   }
+  // The desktop service also canonicalizes working directories under /var.
+  static func sameDirectory(_ value: Any?, _ expected: String) -> Bool {
+    guard let path = value as? String else { return false }
+    return path == expected
+      || (expected.hasPrefix("/var/") && path == "/private" + expected)
+      || (path.hasPrefix("/var/") && expected == "/private" + path)
+  }
   func migrate(_ chats: [Chat]) throws -> [Object] {
     let entry: Object = [
       "itemType": "SESSIONS", "description": "Claude Code",
@@ -148,6 +155,7 @@ struct Record: Codable {
   var status: String
   var destination: ProjectDestination?
   var originalCwd: String?
+  var datesRestored: Bool?
   var needsProject: Bool { status == "projectPending" && thread != nil && destination != nil }
 }
 struct Batch {
@@ -184,7 +192,7 @@ struct Batch {
       let current = try api.projects()
       for target in plan.selected.values { _ = try target.existing(in: current) }
     }
-    let previous = try api.importedSourceKeys()
+    let previous = try api.importedSessions()
     var destinations = plan.selected
     var start = 0
     while start < chats.count {
@@ -196,7 +204,7 @@ struct Batch {
         try FileManager.default.copyItem(
           at: URL(fileURLWithPath: chat.id),
           to: folder.appendingPathComponent("\(records.count).jsonl"))
-        let duplicate = previous.contains(sourceKey(chat.id))
+        let duplicate = previous[sourceKey(chat.id)] != nil
         let cwd = duplicate ? chat.cwd : try plan.directory(for: chat, home: api.home)
         records.append(
           Record(
@@ -237,7 +245,7 @@ struct Batch {
         guard let id = records[i].thread else { continue }
         do {
           guard try api.readProjectID(thread: id, cwd: records[i].cwd) == nil else { continue }
-          records[i].status = "verified"
+          verifyImport(i, api)
         } catch { continue }
       }
       if indices.contains(where: { records[$0].thread != nil && records[$0].destination == nil }) {

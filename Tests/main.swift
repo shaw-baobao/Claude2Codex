@@ -79,6 +79,7 @@ print("PASS: read-only project preview, exact roots, shared folders and disambig
 var batch = try Batch(home: home)
 try batch.run(chats, api, plan: plan) { print("Processed", $0) }
 precondition(batch.records.allSatisfy { $0.status == "verified" })
+precondition(batch.records.allSatisfy { $0.datesRestored == true })
 let checkAPI = try Bridge(home: home)
 let savedProjects = try checkAPI.projects(pageSize: 1)
 precondition(savedProjects.count == 3 && Set(savedProjects.map(\.name)).count == 3)
@@ -394,3 +395,5 @@ precondition(Summary(restoredOriginal.records).skipped == 1)
 print(
   "PASS: opted-in folder recovery, original/backup integrity and deduplication after restoring folders"
 )
+
+try checkImportDates()

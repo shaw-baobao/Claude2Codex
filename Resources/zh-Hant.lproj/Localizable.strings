@@ -84,6 +84,10 @@
 "backup.help" = "在 Finder 中檢視原始對話和移轉報告";
 "history.empty" = "尚無移轉記錄";
 "history.counts" = "已核對 %@ · 略過 %@ · 待檢查 %@ · 已封存 %@";
+"dates.restore" = "回復原始時間";
+"dates.note" = "會先備份原值，再更新 Codex 本機時間記錄。已繼續交談的對話會略過。";
+"dates.result" = "已核對 %@ 則對話的時間 · 略過 %@ 則";
+"dates.pending" = "%@ 則對話未能回復原始時間，可在「移轉記錄」中重試。";
 "missing.report" = "報告遺失或無法讀取";
 "backup" = "檢視備份";
 "archive" = "封存";

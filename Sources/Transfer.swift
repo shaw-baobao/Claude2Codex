@@ -298,7 +298,7 @@ struct TransferSheet: View {
     }.disabled(stopping).controlSize(.large).help(text("stop.note"))
   }
   private func status(_ outcome: TransferResult) -> (symbol: String, title: String, color: Color) {
-    if outcome.summary.uncertain > 0 || outcome.failure != nil {
+    if outcome.summary.uncertain > 0 || outcome.summary.pendingDates > 0 || outcome.failure != nil {
       return ("exclamationmark.triangle.fill", text("attention"), .orange)
     }
     if outcome.stopped { return ("pause.circle.fill", text("stopped"), .orange) }
@@ -327,6 +327,9 @@ struct TransferSheet: View {
     }
     if report.pendingProjects > 0 {
       Text(text("project.pending", text.number(report.pendingProjects))).foregroundStyle(.secondary)
+    }
+    if report.pendingDates > 0 {
+      Text(text("dates.pending", text.number(report.pendingDates))).foregroundStyle(.secondary)
     }
     if report.missingFolder > 0 {
       Text(text("project.restore", text.number(report.missingFolder))).foregroundStyle(.secondary)

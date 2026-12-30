@@ -205,7 +205,7 @@ extension Bridge {
   func readProjectID(thread: String, cwd: String) throws -> String? {
     let result = try call("thread/read", ["threadId": thread])
     guard let row = result["thread"] as? Object, row["id"] as? String == thread,
-      row["cwd"] as? String == cwd, let value = row["projectId"]
+      Bridge.sameDirectory(row["cwd"], cwd), let value = row["projectId"]
     else { throw Problem("error.result") }
     if value is NSNull { return nil }
     guard let id = value as? String, !id.isEmpty else { throw Problem("error.result") }
@@ -216,7 +216,9 @@ extension Bridge {
 extension Batch {
   // Only act on the exact thread IDs returned by this import. Never move a previously
   // assigned thread or infer its identity from a duplicate title or directory.
-  mutating func assignProjects(_ api: Bridge, indices: Range<Int>) throws {
+  mutating func assignProjects(
+    _ api: Bridge, indices: Range<Int>, history: [String: Set<String>]? = nil
+  ) throws {
     let pending = indices.filter { records[$0].needsProject }
     guard !pending.isEmpty else { return }
     var projects = try api.projects()
@@ -224,6 +226,7 @@ extension Batch {
       for i in pending {
         let record = records[i]
         guard let thread = record.thread, UUID(uuidString: thread) != nil,
+          history == nil || history?[sourceKey(record.path)] == [thread],
           let target = record.destination, target.root == Project(cwd: record.cwd).root
         else { throw Problem("error.result") }
         let current = try api.readProjectID(thread: thread, cwd: record.cwd)
@@ -244,7 +247,7 @@ extension Batch {
             throw Problem("error.result")
           }
         }
-        records[i].status = "verified"
+        verifyImport(i, api)
       }
     } catch {
       try save()
@@ -254,6 +257,6 @@ extension Batch {
   }
 
   mutating func retryProjects(_ api: Bridge) throws {
-    try assignProjects(api, indices: records.indices)
+    try assignProjects(api, indices: records.indices, history: api.importedSessions())
   }
 }

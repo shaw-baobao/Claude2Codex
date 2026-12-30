@@ -36,6 +36,12 @@ Claude 动不动就封号，这回轮到了我。好在 Claude Code 的对话记
 
 ⌘R 重新扫描，⇧⌘H 打开迁移记录，⌘Return 查看确认页。点「取消」会保留当前选择。
 
+## 对话时间
+
+Codex 按更新时间排序时，最近的对话排在前面。Claude2Codex 用第一条和最后一条带时间的有效文字消息，分别恢复创建时间和更新时间。置顶和排序偏好保持不变。
+
+早先导入的对话可在「迁移记录」中点「恢复原时间」。如果 Codex 打开对话时保存了新设置，导致旧对话排到前面，也可以用这个功能。已续聊或无法核对的对话会跳过。批次日期始终显示实际迁移时间。
+
 ## 项目归属
 
 - 按完整目录匹配 Codex 本地项目的主目录和附加目录。匹配到一个项目会复用它。多个项目共用目录时，需在确认页选择。没有匹配时，首条新对话导入成功后才创建项目。同名但路径不同的项目会分开，必要时在新名称后添加父目录。
@@ -45,7 +51,8 @@ Claude 动不动就封号，这回轮到了我。好在 Claude Code 的对话记
 
 ## 数据与限制
 
-- 应用使用桌面版自带的 app-server。通过实验性 `externalAgentConfig/import` 仅导入 SESSIONS，通过 `project/list`、`project/create` 和 `thread/metadata/update` 维护项目归属。不会手工改写 Codex 数据库或侧栏配置。仅支持默认数据目录。应用本身不向外部服务器上传文件，Codex 服务及后续对话受其自身账户、联网与数据设置影响。
+- 应用使用桌面版自带的 app-server。通过实验性 `externalAgentConfig/import` 仅导入 SESSIONS，通过 `project/list`、`project/create` 和 `thread/metadata/update` 维护项目归属。仅支持默认数据目录。应用本身不向外部服务器上传文件，Codex 服务及后续对话受其自身账户、联网与数据设置影响。
+- 仅对已核对的导入记录恢复时间。应用会先备份原值，再校正会话文件头中的创建时间和文件修改时间。如果索引时间不符，还会通过事务更新 Codex 本地数据库（`state_5.sqlite`）中该条记录的创建和更新时间。格式不兼容或数据库繁忙时可能跳过，可查看报告中的 `datesRestored`，或在「迁移记录」中重试。
 - 明文备份位于 `~/Library/Application Support/Claude2Codex/Batches`，可能含敏感信息。导入和替代目录副本需要额外空间。备份从 0 开始编号，对应 `results.json` 数组下标。请勿编辑清单。移走批次目录会影响重试和归档。
 - 0.5 版起，`verified` 表示回读核对了会话 ID、工作目录和项目归属。`skipped` 表示已导入过或服务未返回新会话。`missingFolder` 表示原目录不可用。`projectPending` 可从「迁移记录」重试归组，无需再次导入。不会自动移动用户另行分配的对话。
 - `failed`、`unknown`、`pending`、`unverified` 请对照 Codex 导入历史检查。中断时可能已有部分导入尚未记录。`archived` 表示已归档。旧版报告可继续查看。

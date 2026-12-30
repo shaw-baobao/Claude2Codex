@@ -84,6 +84,10 @@
 "backup.help" = "元の会話と移行レポートを Finder で表示";
 "history.empty" = "移行履歴はありません";
 "history.counts" = "確認済み %@ · スキップ %@ · 要確認 %@ · 保管済み %@";
+"dates.restore" = "日時を復元";
+"dates.note" = "元の値をバックアップしてから、ローカルの Codex の日時を更新します。移行後に返信した会話はスキップします。";
+"dates.result" = "日時を確認 %@ 件 · スキップ %@ 件";
+"dates.pending" = "%@ 件の日時を復元できませんでした。移行履歴から再試行できます。";
 "missing.report" = "レポートを読み込めません";
 "backup" = "バックアップを表示";
 "archive" = "アーカイブ";

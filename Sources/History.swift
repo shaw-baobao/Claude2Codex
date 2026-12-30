@@ -16,15 +16,19 @@ struct HistoryEntry: Identifiable {
 }
 
 struct HistorySheet: View {
+  private enum Action: String {
+    case archive
+    case retry = "project.retry"
+    case dates = "dates.restore"
+  }
+
   let home: URL
   let text: L10n
   @Environment(\.dismiss) private var dismiss
   @State private var items = [HistoryEntry]()
-  @State private var chosen: HistoryEntry?
+  @State private var chosen: (item: HistoryEntry, action: Action)?
   @State private var busy = true
-  @State private var error: String?
-  @State private var confirm = false
-  @State private var retry: HistoryEntry?
+  @State private var message: String?
 
   private func load() async {
     busy = true
@@ -38,21 +42,30 @@ struct HistorySheet: View {
         .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
         .map(HistoryEntry.init).sorted { $0.date > $1.date }
       }.value
-    } catch { self.error = text.error(error) }
+    } catch { message = text.error(error) }
     busy = false
   }
-  private func update(_ item: HistoryEntry, retryProjects: Bool = false) {
+  private func update(_ item: HistoryEntry, _ action: Action) {
     busy = true
-    error = nil
+    message = nil
     let root = home
     Task {
       do {
-        try await Task.detached(priority: .userInitiated) {
+        let restored = try await Task.detached(priority: .userInitiated) { () -> Int? in
           var batch = try Batch(folder: item.id)
           let api = try Bridge(home: root)
-          if retryProjects { try batch.retryProjects(api) } else { try batch.archive(api) }
+          switch action {
+          case .archive: try batch.archive(api)
+          case .retry: try batch.retryProjects(api)
+          case .dates: return try batch.restoreDates(api)
+          }
+          return nil
         }.value
-      } catch { self.error = text.error(error) }
+        if let restored {
+          let skipped = max(0, (item.summary?.verified ?? 0) - restored)
+          message = text("dates.result", text.number(restored), text.number(skipped))
+        }
+      } catch { message = text.error(error) }
       await load()
     }
   }
@@ -76,14 +89,16 @@ struct HistorySheet: View {
           }
           Spacer()
           if let count = item.summary?.pendingProjects, count > 0 {
-            Button(text("project.retry")) { retry = item }
+            Button(text("project.retry")) { chosen = (item, .retry) }
+          }
+          if let count = item.summary?.verified, count > 0 {
+            Button(text("dates.restore")) { chosen = (item, .dates) }
           }
           Button(text("backup")) {
-            if !NSWorkspace.shared.open(item.id) { error = text("open.error") }
+            if !NSWorkspace.shared.open(item.id) { message = text("open.error") }
           }.help(text("backup.help"))
           Button(text("archive")) {
-            chosen = item
-            confirm = true
+            chosen = (item, .archive)
           }.disabled(!item.canArchive)
         }.padding(.vertical, 7)
       }.listStyle(.inset).clipShape(.rect(cornerRadius: 12)).disabled(busy)
@@ -95,29 +110,27 @@ struct HistorySheet: View {
           }
         }
       HStack {
-        if let error { Text(error).foregroundStyle(.secondary).textSelection(.enabled) }
+        if let message { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
         Spacer()
         Button(text("done")) { dismiss() }.keyboardShortcut(.defaultAction).disabled(busy)
       }
     }.frame(width: 680, height: 380).padding(24)
       .interactiveDismissDisabled(busy)
       .task { await load() }
-      .alert(text("archive.title"), isPresented: $confirm, presenting: chosen) { item in
-        Button(text("cancel"), role: .cancel) {}
-        Button(text("archive")) { update(item) }
-      } message: { _ in
-        Text(text("archive.note"))
-      }
       .alert(
-        text("project.retry"),
-        isPresented: Binding(
-          get: { retry != nil }, set: { if !$0 { retry = nil } }
-        ), presenting: retry
-      ) { item in
+        text(chosen?.action == .archive ? "archive.title" : chosen?.action.rawValue ?? "history"),
+        isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }),
+        presenting: chosen
+      ) { selection in
         Button(text("cancel"), role: .cancel) {}
-        Button(text("project.retry")) { update(item, retryProjects: true) }
-      } message: { item in
-        Text(text("project.retry.note", text.number(item.summary?.pendingProjects ?? 0)))
+        Button(text(selection.action.rawValue)) { update(selection.item, selection.action) }
+      } message: { selection in
+        switch selection.action {
+        case .archive: Text(text("archive.note"))
+        case .retry:
+          Text(text("project.retry.note", text.number(selection.item.summary?.pendingProjects ?? 0)))
+        case .dates: Text(text("dates.note"))
+        }
       }
   }
 }

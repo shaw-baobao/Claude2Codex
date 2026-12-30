@@ -36,6 +36,12 @@ The automatic installer uses `/Applications` or, if that folder is not writable,
 
 Use ⌘R to rescan, ⇧⌘H for history and ⌘Return to review the selection.
 
+## Conversation dates
+
+When Codex sorts by last update, newer conversations appear first. Claude2Codex uses the first and last dated text messages for the creation and update times. It leaves pinned chats and your sort preferences alone.
+
+For an earlier transfer, choose **Transfer History → Restore Dates**. This can also help if opening a chat in Codex saves new settings and moves it to the top. Claude2Codex skips chats with later turns and any it cannot safely match. The batch date always shows when the transfer ran.
+
 ## Project matching
 
 - The full folder path identifies a local Codex project. Primary and secondary folders are eligible. Choose a project if multiple projects share the folder. If none matches, Claude2Codex creates a project only after a new conversation imports successfully. Separate folders with the same name stay separate. A parent folder suffix helps distinguish new names.
@@ -45,7 +51,9 @@ Use ⌘R to rescan, ⇧⌘H for history and ⌘Return to review the selection.
 
 ## Data and compatibility
 
-The app prefers ChatGPT.app when both supported apps are installed, and targets `~/.codex`. It uses the desktop service’s experimental `externalAgentConfig/import` with sessions only, plus `project/list`, `project/create` and `thread/metadata/update` for project assignment. It does not edit the Codex database or sidebar preferences directly. Claude2Codex does not upload transcripts itself. Codex services follow their own account, connection and data settings.
+The app prefers ChatGPT.app when both supported apps are installed, and targets `~/.codex`. It uses the desktop service’s experimental `externalAgentConfig/import` with sessions only, plus `project/list`, `project/create` and `thread/metadata/update` for project assignment. Claude2Codex does not upload transcripts itself. Codex services follow their own account, connection and data settings.
+
+Date restoration updates the session header timestamp and file modification time for verified imports only. If the indexed dates differ, the app also updates that thread’s creation and update fields in the local Codex database (`state_5.sqlite`) in a transaction. Previous values are saved in the batch folder. An unsupported format or busy database can leave dates unchanged. Check `datesRestored` in the report or retry from Transfer History.
 
 Each transfer stores **plaintext backups** and a `results.json` report in `~/Library/Application Support/Claude2Codex/Batches`. Backup numbers start at zero and match the array indexes in the report. Keep these files private and intact for retries and archiving. Leave extra space for the imported chats and any temporary copies.
 

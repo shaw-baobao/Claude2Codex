@@ -84,6 +84,10 @@
 "backup.help" = "Show the original conversations and transfer report in Finder";
 "history.empty" = "No Transfers Yet";
 "history.counts" = "%@ verified · %@ skipped · %@ to review · %@ archived";
+"dates.restore" = "Restore Dates";
+"dates.note" = "This updates local Codex dates and saves the previous values. Chats with new replies are skipped.";
+"dates.result" = "Dates verified for %@ · Skipped %@";
+"dates.pending" = "Couldn’t restore dates for %@ chats. Try Restore Dates in Transfer History.";
 "missing.report" = "Report missing or unreadable";
 "backup" = "Show Backup";
 "archive" = "Archive";
