@@ -84,6 +84,15 @@
 "backup.help" = "元の会話と移行レポートを Finder で表示";
 "history.empty" = "移行履歴はありません";
 "history.counts" = "確認済み %@ · スキップ %@ · 要確認 %@ · 保管済み %@";
+"sidebar.repair" = "サイドバーを修復";
+"sidebar.note" = "更新する前に、プロジェクトの関連付けをこの Mac にバックアップします。";
+"sidebar.busy" = "Codex が設定を保存しています。しばらくしてからもう一度お試しください。";
+"sidebar.done" = "関連付けを保存しました";
+"sidebar.refresh" = "プロジェクトが表示されない場合は、タスクの終了後に Codex を再起動してください。";
+"sidebar.pending" = "会話は移行済みです。移行履歴で「サイドバーを修復」を選択してください。";
+"sidebar.current" = "この転送に未登録のプロジェクト関連付けはありません。";
+"sidebar.unsupported" = "このバージョンのサイドバーを安全に修復できません。";
+"sidebar.changed" = "プロジェクト、会話、または設定が変更されました。Codex で確認してからもう一度お試しください。";
 "dates.restore" = "日時を復元";
 "dates.note" = "元の値をバックアップしてから、ローカルの Codex の日時を更新します。移行後に返信した会話はスキップします。";
 "dates.result" = "日時を確認 %@ 件 · スキップ %@ 件";

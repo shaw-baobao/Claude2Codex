@@ -5,12 +5,14 @@ struct HistoryEntry: Identifiable {
   let date: Date
   let summary: Summary?
   let canArchive: Bool
+  let canRepair: Bool
   init(_ folder: URL) {
     id = folder
     date = Date(
       timeIntervalSince1970: Double(folder.lastPathComponent.prefix(while: { $0.isNumber })) ?? 0)
     let records = try? Batch(folder: folder).records
     summary = records.map { Summary($0) }
+    canRepair = records?.contains { $0.status == "verified" && $0.destination?.id != nil } == true
     canArchive = records?.contains { $0.thread != nil && $0.status != "archived" } == true
   }
 }
@@ -27,6 +29,7 @@ struct HistorySheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var items = [HistoryEntry]()
   @State private var chosen: (item: HistoryEntry, action: Action)?
+  @State private var repairing: HistoryEntry?
   @State private var busy = true
   @State private var message: String?
 
@@ -71,21 +74,26 @@ struct HistorySheet: View {
   }
 
   private func historyRow(_ item: HistoryEntry) -> some View {
-    HStack(spacing: 10) {
-      VStack(alignment: .leading, spacing: 5) {
-        Text(text.date(item.date)).fontWeight(.medium)
-        if let result = item.summary {
-          Text(
-            text(
-              "history.counts", text.number(result.verified), text.number(result.skipped),
-              text.number(result.uncertain), text.number(result.archived))
-          )
-          .font(.caption).foregroundStyle(.secondary)
-        } else {
-          Text(text("missing.report")).foregroundStyle(.orange).font(.callout)
-        }
-      }.accessibilityElement(children: .combine)
-      Spacer()
+    VStack(alignment: .leading, spacing: 5) {
+      Text(text.date(item.date)).fontWeight(.medium)
+      if let result = item.summary {
+        Text(
+          text(
+            "history.counts", text.number(result.verified), text.number(result.skipped),
+            text.number(result.uncertain), text.number(result.archived))
+        )
+        .font(.caption).foregroundStyle(.secondary)
+      } else {
+        Text(text("missing.report")).foregroundStyle(.orange).font(.callout)
+      }
+    }.accessibilityElement(children: .combine)
+  }
+
+  private func actions(_ item: HistoryEntry) -> some View {
+    HStack(spacing: 8) {
+      if item.canRepair {
+        Button(text("sidebar.repair")) { repairing = item }
+      }
       if let count = item.summary?.pendingProjects, count > 0 {
         Button(text("project.retry")) { chosen = (item, .retry) }
       }
@@ -98,8 +106,21 @@ struct HistorySheet: View {
       Button(text("archive")) {
         chosen = (item, .archive)
       }.disabled(!item.canArchive)
-    }.padding(.vertical, 10)
-      .accessibilityElement(children: .contain)
+    }.fixedSize()
+  }
+
+  private func row(_ item: HistoryEntry) -> some View {
+    ViewThatFits(in: .horizontal) {
+      HStack {
+        historyRow(item).fixedSize()
+        Spacer(minLength: 12)
+        actions(item)
+      }
+      VStack(alignment: .leading, spacing: 8) {
+        historyRow(item)
+        actions(item)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }.padding(.vertical, 10).accessibilityElement(children: .contain)
   }
 
   var body: some View {
@@ -109,7 +130,7 @@ struct HistorySheet: View {
         LazyVStack(spacing: 0) {
           ForEach(items) { item in
             if item.id != items.first?.id { Divider() }
-            historyRow(item)
+            row(item)
           }
         }.padding(.horizontal, 16)
       }.disabled(busy)
@@ -128,6 +149,9 @@ struct HistorySheet: View {
     }.frame(width: 680, height: 380).padding(24)
       .interactiveDismissDisabled(busy)
       .task { await load() }
+      .sheet(item: $repairing) { item in
+        SidebarRepairSheet(home: home, folder: item.id, text: text)
+      }
       .alert(
         text(chosen?.action == .archive ? "archive.title" : chosen?.action.rawValue ?? "history"),
         isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }),
@@ -144,5 +168,79 @@ struct HistorySheet: View {
         case .dates: Text(text("dates.note"))
         }
       }
+  }
+}
+
+private struct SidebarRepairSheet: View {
+  let home: URL
+  let folder: URL
+  let text: L10n
+  @Environment(\.dismiss) private var dismiss
+  @State private var preview: SidebarRepair.Preview?
+  @State private var busy = true
+  @State private var complete = false
+  @State private var error: String?
+
+  private func check(_ approved: SidebarRepair.Preview? = nil) async {
+    busy = true
+    error = nil
+    let root = home
+    let batchFolder = folder
+    do {
+      let result = try await Task.detached(priority: .userInitiated) {
+        let batch = try Batch(folder: batchFolder)
+        let repair = try SidebarRepair(batch: batch, api: Bridge(home: root))
+        return try repair.prepare(confirming: approved).preview
+      }.value
+      preview = result
+      complete = approved != nil && result.count > 0
+    } catch {
+      self.error = text.error(error)
+      if (error as? Problem)?.text != "sidebar.busy" { preview = nil }
+    }
+    busy = false
+  }
+
+  var body: some View {
+    VStack(spacing: 14) {
+      Image(systemName: complete ? "checkmark.circle.fill" : "sidebar.left")
+        .font(.system(size: 36)).foregroundStyle(.tint).accessibilityHidden(true)
+      Text(text(complete ? "sidebar.done" : "sidebar.repair")).font(.title2.bold())
+      if busy {
+        ProgressView().controlSize(.small)
+      } else if let preview, preview.count > 0 {
+        Text(preview.names.joined(separator: " · ")).fontWeight(.medium).lineLimit(2)
+        Text(text.count(preview.count)).foregroundStyle(.secondary)
+        if error == nil {
+          Text(text(complete ? "sidebar.refresh" : "sidebar.note")).font(.callout).foregroundStyle(
+            .secondary)
+        }
+      } else if error == nil {
+        Text(text("sidebar.current")).foregroundStyle(.secondary)
+      }
+      if let error { Text(error).foregroundStyle(.secondary).textSelection(.enabled) }
+      HStack {
+        let canApply = preview.map { $0.count > 0 } == true && !complete
+        Button(text(canApply ? "cancel" : "done")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Spacer()
+        if canApply {
+          Button(text("sidebar.repair")) {
+            guard let preview, !busy else { return }
+            Task { await check(preview) }
+          }.keyboardShortcut(.defaultAction)
+        } else if complete {
+          Button(text("open.codex")) {
+            guard let url = Bridge.desktopURL, NSWorkspace.shared.open(url) else {
+              error = text("open.error")
+              return
+            }
+            dismiss()
+          }.keyboardShortcut(.defaultAction)
+        }
+      }.disabled(busy)
+    }
+    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+    .padding(24).frame(width: 422)
+    .interactiveDismissDisabled(busy).task { await check() }
   }
 }

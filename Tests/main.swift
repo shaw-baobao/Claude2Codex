@@ -139,6 +139,7 @@ for section in sections {
 }
 print(
   "PASS: independent Codex readback by project, worktree cwd, separate names and temporary chats")
+try checkSidebar(batch, checkAPI, mainProject)
 let member = batch.records.firstIndex { $0.cwd == mainRoot }!
 let memberID = batch.records[member].thread!
 let oldReport = try JSONDecoder().decode(

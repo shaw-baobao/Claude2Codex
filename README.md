@@ -36,6 +36,12 @@ The automatic installer uses `/Applications` or, if that folder is not writable,
 
 Use ⌘R to rescan, ⇧⌘H for history and ⌘Return to review the selection.
 
+### If a verified project is missing from the sidebar
+
+New transfers also save project links in the desktop sidebar on supported versions. If you imported earlier, open **Transfer History → Repair Sidebar**, check the project names and count, then confirm. If the window still shows the previous list, finish your active tasks, quit Codex completely and reopen it. There is no need to import again.
+
+This step checks the local service and updates only missing links in the recognized SQLite settings store (`~/.codex/.codex-global-state.sqlite`). The older JSON file is ignored. Each change saves the affected settings as a private plaintext backup named `Sidebar-….json` in the batch folder. Keep it private. Existing assignments, pins and project order are preserved. Conflicts or an unsupported format leave the sidebar unchanged.
+
 ## Conversation dates
 
 When Codex sorts by last update, newer conversations appear first. Claude2Codex uses the first and last dated text messages for the creation and update times. It leaves pinned chats and your sort preferences alone.
@@ -61,7 +67,7 @@ Each transfer stores **plaintext backups** and a `results.json` report in `~/Lib
 
 | Report status | What it means |
 | --- | --- |
-| `verified` | Since version 0.5, the app has checked the imported thread ID, working directory and project assignment. |
+| `verified` | Since version 0.5, the app has checked the imported thread ID, working directory and project assignment with the local service. Sidebar visibility is checked separately in the desktop app. |
 | `skipped` | The service found a previous import or returned no new thread. |
 | `missingFolder` | Restore the original folder or choose a replacement. |
 | `projectPending` | Use **Retry Grouping** in **Transfer History**. This keeps the existing import and respects later manual assignments. |

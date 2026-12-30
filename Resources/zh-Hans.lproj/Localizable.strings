@@ -84,6 +84,15 @@
 "backup.help" = "在访达中查看原始对话和迁移报告";
 "history.empty" = "还没有迁移记录";
 "history.counts" = "已核对 %@ · 跳过 %@ · 待检查 %@ · 已归档 %@";
+"sidebar.repair" = "补全侧栏";
+"sidebar.note" = "更新侧栏前会在本机备份项目关联。";
+"sidebar.busy" = "Codex 正在保存设置，请稍后重试。";
+"sidebar.done" = "侧栏关联已保存";
+"sidebar.refresh" = "如果项目还没显示，请在任务结束后完全退出并重新打开 Codex。";
+"sidebar.pending" = "对话已导入，可在「迁移记录」中点「补全侧栏」。";
+"sidebar.current" = "这批对话没有缺失的项目关联。";
+"sidebar.unsupported" = "无法安全识别这个版本的侧栏格式。";
+"sidebar.changed" = "项目、对话或设置有变化，请在 Codex 中核对后重试。";
 "dates.restore" = "恢复原时间";
 "dates.note" = "会先备份原值，再更新 Codex 本地时间记录。已续聊的对话会跳过。";
 "dates.result" = "已核对 %@ 条对话的时间 · 跳过 %@ 条";

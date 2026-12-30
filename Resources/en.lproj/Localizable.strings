@@ -84,6 +84,15 @@
 "backup.help" = "Show the original conversations and transfer report in Finder";
 "history.empty" = "No Transfers Yet";
 "history.counts" = "%@ verified · %@ skipped · %@ to review · %@ archived";
+"sidebar.repair" = "Repair Sidebar";
+"sidebar.note" = "Project links are backed up locally before the sidebar is updated.";
+"sidebar.busy" = "Codex is saving changes. Try again in a moment.";
+"sidebar.done" = "Sidebar Links Saved";
+"sidebar.refresh" = "If the project is missing, reopen Codex after your tasks finish.";
+"sidebar.pending" = "To finish linking these chats, choose Repair Sidebar in Transfer History.";
+"sidebar.current" = "No missing project links in this batch.";
+"sidebar.unsupported" = "This version of the desktop sidebar can’t be repaired safely.";
+"sidebar.changed" = "The project, chats, or settings changed. Check them in Codex before trying again.";
 "dates.restore" = "Restore Dates";
 "dates.note" = "This updates local Codex dates and saves the previous values. Chats with new replies are skipped.";
 "dates.result" = "Dates verified for %@ · Skipped %@";

@@ -7,17 +7,35 @@ struct TransferResult {
   let resolved: Set<String>
   let failure: String?
   let stopped: Bool
+  enum SidebarStatus { case unchanged, saved, pending }
+  let sidebar: SidebarStatus
   static func run(
     _ plan: Review, projects: ProjectPlan, home: URL, text: L10n,
     progress: @escaping @Sendable (Int) -> Void
   ) -> TransferResult {
     var batch: Batch?
     var failure: String?
+    var sidebar = SidebarStatus.unchanged
     do {
       let bridge = try Bridge(home: home)
       batch = try Batch(home: home)
       try batch?.run(
         plan.chats, bridge, plan: projects, shouldStop: { Task.isCancelled }, progress: progress)
+      if !Task.isCancelled, let batch,
+        batch.records.contains(where: { $0.status == "verified" && $0.destination?.id != nil }),
+        FileManager.default.fileExists(atPath: SidebarRepair.database(in: home).path)
+      {
+        // Bind exactly the conversations and projects confirmed by the transfer.
+        // A settings conflict must never turn into a second conversation import.
+        do {
+          let repair = try SidebarRepair(batch: batch, api: bridge)
+          let preview = try repair.prepare().preview
+          if preview.count > 0 && !Task.isCancelled {
+            let saved = try repair.prepare(confirming: preview)
+            if saved.preview.count > 0 { sidebar = .saved }
+          }
+        } catch { sidebar = .pending }
+      }
     } catch {
       failure = text.error(error)
     }
@@ -28,7 +46,7 @@ struct TransferResult {
     return TransferResult(
       summary: Summary(records, requested: plan.chats.count), folder: batch?.folder,
       resolved: Set(resolved.map(\.path)), failure: failure,
-      stopped: Task.isCancelled && records.count < plan.chats.count)
+      stopped: Task.isCancelled && records.count < plan.chats.count, sidebar: sidebar)
   }
 }
 
@@ -237,6 +255,9 @@ struct TransferSheet: View {
       if let free = plan.free { metric("available", text.size(free)) }
       Divider()
       Text(text("backup.notice"))
+      if FileManager.default.fileExists(atPath: SidebarRepair.database(in: home).path) {
+        Text(text("sidebar.note"))
+      }
       Text(text(projects?.replacements.isEmpty == false ? "folder.copy" : "review.note"))
     }
     .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -308,7 +329,9 @@ struct TransferSheet: View {
     }.disabled(stopping).controlSize(.large).help(text("stop.note"))
   }
   private func status(_ outcome: TransferResult) -> (symbol: String, title: String, color: Color) {
-    if outcome.summary.uncertain > 0 || outcome.summary.pendingDates > 0 || outcome.failure != nil {
+    if outcome.summary.uncertain > 0 || outcome.summary.pendingDates > 0 || outcome.failure != nil
+      || outcome.sidebar == .pending
+    {
       return ("exclamationmark.triangle.fill", text("attention"), .orange)
     }
     if outcome.stopped { return ("pause.circle.fill", text("stopped"), .orange) }
@@ -334,6 +357,12 @@ struct TransferSheet: View {
     }.padding(16).background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 12))
     if let error = outcome.failure {
       Text(error).textSelection(.enabled).foregroundStyle(.secondary)
+    }
+    if outcome.sidebar == .pending {
+      Text(text("sidebar.pending")).foregroundStyle(.secondary)
+    } else if outcome.sidebar == .saved {
+      Label(text("sidebar.done"), systemImage: "sidebar.left").foregroundStyle(.secondary)
+        .help(text("sidebar.refresh"))
     }
     if report.pendingProjects > 0 {
       Text(text("project.pending", text.number(report.pendingProjects))).foregroundStyle(.secondary)
